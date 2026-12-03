@@ -1,0 +1,37 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: unzip -qo *.zip
+
+      - name: Copy extra fonts (optional)
+        run: |
+          if ls extra-fonts/*.ttf >/dev/null 2>&1; then
+            cp extra-fonts/*.ttf BoxTypewriter/app/src/main/res/font/
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Build
+        working-directory: BoxTypewriter
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BoxTypewriter-debug
+          path: BoxTypewriter/app/build/outputs/apk/debug/*.apk
