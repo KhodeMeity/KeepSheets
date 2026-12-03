@@ -1,7 +1,11 @@
 name: Build APK
 on:
   push:
+    branches: ["**"]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -10,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Unzip project
-        run: unzip -qo *.zip
+        run: for z in *.zip; do unzip -qo "$z"; done
 
       - name: Copy extra fonts (optional)
         run: |
@@ -32,7 +36,22 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 
+      - name: Rename APK
+        run: |
+          cp BoxTypewriter/app/build/outputs/apk/debug/app-debug.apk \
+             "KeepSheets-build${{ github.run_number }}.apk"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: BoxTypewriter-debug
-          path: BoxTypewriter/app/build/outputs/apk/debug/*.apk
+          name: KeepSheets-debug
+          path: KeepSheets-build${{ github.run_number }}.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" \
+            "KeepSheets-build${{ github.run_number }}.apk" \
+            --target "${{ github.sha }}" \
+            --title "Keep Sheets build ${{ github.run_number }}" \
+            --notes "Automatic build #${{ github.run_number }}"
