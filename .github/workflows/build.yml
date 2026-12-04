@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, master]
   pull_request:
-  workflow_dispatch:   # lets you press "Run workflow" by hand in the Actions tab
+  workflow_dispatch:
 
 jobs:
   build:
@@ -19,28 +19,31 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Detect project directory
-        id: dirs
+      - name: Locate gradlew
+        id: locate
         run: |
-          if [ -f "gradlew" ]; then
-            echo "workdir=." >> $GITHUB_OUTPUT
-          elif [ -f "KeepSheets/gradlew" ]; then
-            echo "workdir=KeepSheets" >> $GITHUB_OUTPUT
-          else
-            echo "gradlew not found!" && exit 1
+          GRADLEW_PATH=$(find . -maxdepth 3 -name "gradlew" -type f | head -n 1)
+          if [ -z "$GRADLEW_PATH" ]; then
+            echo "gradlew not found! Directory listing:"
+            ls -la
+            find . -maxdepth 2 -not -path '*/.*'
+            exit 1
           fi
+          WORKDIR=$(dirname "$GRADLEW_PATH")
+          echo "Found gradlew at: $GRADLEW_PATH (workdir: $WORKDIR)"
+          echo "workdir=$WORKDIR" >> $GITHUB_OUTPUT
 
       - name: Make wrapper executable
-        working-directory: ${{ steps.dirs.outputs.workdir }}
+        working-directory: ${{ steps.locate.outputs.workdir }}
         run: chmod +x gradlew
 
       - name: Build debug APK
-        working-directory: ${{ steps.dirs.outputs.workdir }}
+        working-directory: ${{ steps.locate.outputs.workdir }}
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: KeepSheets-debug-apk
-          path: ${{ steps.dirs.outputs.workdir }}/app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.locate.outputs.workdir }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
