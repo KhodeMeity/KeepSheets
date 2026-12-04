@@ -1,11 +1,10 @@
 name: Build APK
+
 on:
   push:
-    branches: ["**"]
-  workflow_dispatch:
-
-permissions:
-  contents: write
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:   # lets you press "Run workflow" by hand in the Actions tab
 
 jobs:
   build:
@@ -13,45 +12,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip project
-        run: for z in *.zip; do unzip -qo "$z"; done
-
-      - name: Copy extra fonts (optional)
-        run: |
-          if ls extra-fonts/*.ttf >/dev/null 2>&1; then
-            cp extra-fonts/*.ttf BoxTypewriter/app/src/main/res/font/
-          fi
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: "17"
 
-      - name: Accept Android licenses
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build
-        working-directory: BoxTypewriter
+      - name: Detect project directory
+        id: dirs
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          if [ -f "gradlew" ]; then
+            echo "workdir=." >> $GITHUB_OUTPUT
+          elif [ -f "KeepSheets/gradlew" ]; then
+            echo "workdir=KeepSheets" >> $GITHUB_OUTPUT
+          else
+            echo "gradlew not found!" && exit 1
+          fi
 
-      - name: Rename APK
-        run: |
-          cp BoxTypewriter/app/build/outputs/apk/debug/app-debug.apk \
-             "KeepSheets-build${{ github.run_number }}.apk"
+      - name: Make wrapper executable
+        working-directory: ${{ steps.dirs.outputs.workdir }}
+        run: chmod +x gradlew
 
-      - uses: actions/upload-artifact@v4
+      - name: Build debug APK
+        working-directory: ${{ steps.dirs.outputs.workdir }}
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: KeepSheets-debug
-          path: KeepSheets-build${{ github.run_number }}.apk
-
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "build-${{ github.run_number }}" \
-            "KeepSheets-build${{ github.run_number }}.apk" \
-            --target "${{ github.sha }}" \
-            --title "Keep Sheets build ${{ github.run_number }}" \
-            --notes "Automatic build #${{ github.run_number }}"
+          name: KeepSheets-debug-apk
+          path: ${{ steps.dirs.outputs.workdir }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
