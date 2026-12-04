@@ -12,6 +12,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Extract latest project zip
+        run: |
+          LATEST_ZIP=$(ls -t KeepSheet*.zip 2>/dev/null | head -n 1)
+          if [ -z "$LATEST_ZIP" ]; then
+            echo "No KeepSheet zip found!"
+            ls -la
+            exit 1
+          fi
+          echo "Extracting $LATEST_ZIP..."
+          unzip -o "$LATEST_ZIP" -d extracted_src
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -22,11 +33,10 @@ jobs:
       - name: Locate gradlew
         id: locate
         run: |
-          GRADLEW_PATH=$(find . -maxdepth 3 -name "gradlew" -type f | head -n 1)
+          GRADLEW_PATH=$(find extracted_src -maxdepth 3 -name "gradlew" -type f | head -n 1)
           if [ -z "$GRADLEW_PATH" ]; then
-            echo "gradlew not found! Directory listing:"
-            ls -la
-            find . -maxdepth 2 -not -path '*/.*'
+            echo "gradlew not found inside extracted zip!"
+            find extracted_src -maxdepth 3
             exit 1
           fi
           WORKDIR=$(dirname "$GRADLEW_PATH")
