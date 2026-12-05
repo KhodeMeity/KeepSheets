@@ -35,9 +35,9 @@ class TypeSounds(context: Context) {
         pool.play(spaceId, 0.9f, 0.9f, 1, 0, 0.97f + Random.nextFloat() * 0.06f)
     }
 
-    /** New line: a soft low thunk (the old bell sample is no longer played). */
+    /** New line: exactly the same plain key click as every other key (there is no bell any more). */
     fun carriageReturn() {
-        pool.play(spaceId, 0.7f, 0.7f, 1, 0, 0.88f)
+        key()
     }
 }
 
@@ -61,13 +61,8 @@ class Haptics(context: Context) {
         else play(VibrationEffect.createOneShot(14, 70))
     }
 
-    /** Heavy thunk, then the carriage rattling home, then a small bell tap. */
+    /** New line: one short, soft tick. */
     fun carriageReturn() {
-        val timings = longArrayOf(0, 22, 35, 8, 18, 8, 60, 10)
-        val amps = intArrayOf(0, 140, 0, 50, 0, 40, 0, 90)
-        val v = vibrator ?: return
-        if (!v.hasVibrator()) return
-        if (v.hasAmplitudeControl()) v.vibrate(VibrationEffect.createWaveform(timings, amps, -1))
-        else v.vibrate(VibrationEffect.createWaveform(timings, -1))
+        space()
     }
 }

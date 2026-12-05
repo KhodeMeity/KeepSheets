@@ -14,8 +14,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // CI passes -PappVersionName / -PappVersionCode; local builds fall back to these defaults.
-        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 5
-        versionName = (project.findProperty("appVersionName") as String?) ?: "1.4"
+        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 6
+        versionName = (project.findProperty("appVersionName") as String?) ?: "1.5"
     }
 
     signingConfigs {

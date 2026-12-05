@@ -32,54 +32,65 @@ import androidx.compose.ui.unit.dp
 import app.box.typewriter.ui.theme.LocalBoxColors
 
 /**
- * A small thin-line icon set (24x24 grid, round caps) drawn from path data, so the whole app shares
- * one light, minimal look instead of the default Material glyphs.
+ * A soft, minimal line-icon set (24x24 grid, 1.8 stroke, round caps and joins, generous corner radii)
+ * drawn from path data, so the whole app shares one calm look instead of the default Material glyphs.
  */
 enum class BoxIcon(vararg val paths: String) {
-    ArrowLeft("M19 12H5", "M12 19l-7-7 7-7"),
-    ChevronDown("M6 9l6 6 6-6"),
-    Share("M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7", "M16 7l-4-4-4 4", "M12 3v12"),
-    Eye("M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z", "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"),
-    Pencil("M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"),
+    ArrowLeft("M14.5 5.5L8 12l6.5 6.5"),
+    ChevronDown("M7.5 10l4.5 4.5 4.5-4.5"),
+    Share(
+        "M12 15V4", "M8.5 7.5L12 4l3.5 3.5",
+        "M7 11H6.5A2.5 2.5 0 0 0 4 13.5V17.5A2.5 2.5 0 0 0 6.5 20H17.5A2.5 2.5 0 0 0 20 17.5V13.5A2.5 2.5 0 0 0 17.5 11H17",
+    ),
+    Eye(
+        "M3 12c2-3.8 5.2-6 9-6s7 2.2 9 6c-2 3.8-5.2 6-9 6s-7-2.2-9-6z",
+        "M12 9.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z",
+    ),
+    Pencil("M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z", "M14.5 5.5l3 3"),
     Image(
-        "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
-        "M9 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
-        "M21 15l-5-5L5 21",
+        "M6 3.5H18A2.5 2.5 0 0 1 20.5 6V18A2.5 2.5 0 0 1 18 20.5H6A2.5 2.5 0 0 1 3.5 18V6A2.5 2.5 0 0 1 6 3.5z",
+        "M9 8a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
+        "M3.5 16l4.8-4.6a2 2 0 0 1 2.7 0L20.5 20",
     ),
     Camera(
-        "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z",
-        "M12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z",
+        "M9 4.5H15L16.4 6.5H18A2.5 2.5 0 0 1 20.5 9V17.5A2.5 2.5 0 0 1 18 20H6A2.5 2.5 0 0 1 3.5 17.5V9A2.5 2.5 0 0 1 6 6.5H7.6L9 4.5z",
+        "M12 9.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4z",
     ),
     Sun(
-        "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
-        "M12 2v2", "M12 20v2", "M4.9 4.9l1.4 1.4", "M17.7 17.7l1.4 1.4",
-        "M2 12h2", "M20 12h2", "M6.3 17.7l-1.4 1.4", "M19.1 4.9l-1.4 1.4",
+        "M12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2z",
+        "M12 3.2v1.8", "M12 19v1.8", "M3.2 12h1.8", "M19 12h1.8",
+        "M5.8 5.8l1.3 1.3", "M16.9 16.9l1.3 1.3", "M5.8 18.2l1.3-1.3", "M16.9 7.1l1.3-1.3",
     ),
-    Moon("M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"),
+    Moon("M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"),
     Paper(
-        "M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z",
-        "M14 2v4a2 2 0 0 0 2 2h4",
+        "M8 3.5H13.2L19 9.3V17.5A3 3 0 0 1 16 20.5H8A3 3 0 0 1 5 17.5V6.5A3 3 0 0 1 8 3.5z",
+        "M13 3.8V7.5A1.5 1.5 0 0 0 14.5 9H18.8",
     ),
     TextFile(
-        "M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z",
-        "M14 2v4a2 2 0 0 0 2 2h4", "M8 13h8", "M8 17h5",
+        "M8 3.5H13.2L19 9.3V17.5A3 3 0 0 1 16 20.5H8A3 3 0 0 1 5 17.5V6.5A3 3 0 0 1 8 3.5z",
+        "M13 3.8V7.5A1.5 1.5 0 0 0 14.5 9H18.8", "M8.5 13h7", "M8.5 16.5h4.5",
     ),
-    Type("M4 7V4h16v3", "M9 20h6", "M12 4v16"),
-    Hash("M4 9h16", "M4 15h16", "M10 3L8 21", "M16 3l-2 18"),
+    Type("M5.5 7.5V6A1 1 0 0 1 6.5 5H17.5A1 1 0 0 1 18.5 6V7.5", "M12 5v14", "M9.5 19h5"),
+    Hash("M4.5 9.2h15", "M4.5 14.8h15", "M9.8 4L8.6 20", "M15.4 4l-1.2 16"),
     Trash(
-        "M3 6h18", "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6",
-        "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2",
+        "M4.5 7h15",
+        "M6.5 7l.8 11.2a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8L17.5 7",
+        "M9.5 7V5.5A1.5 1.5 0 0 1 11 4h2a1.5 1.5 0 0 1 1.5 1.5V7",
     ),
-    Plus("M5 12h14", "M12 5v14"),
-    Home("M3 10l9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M9 22V12h6v10"),
+    Plus("M12 5.5v13", "M5.5 12h13"),
+    Home(
+        "M4 11.2l7.1-6.2a1.4 1.4 0 0 1 1.8 0L20 11.2",
+        "M6 10v8A2.5 2.5 0 0 0 8.5 20.5H15.5A2.5 2.5 0 0 0 18 18V10",
+        "M10 20.5v-4.5a2 2 0 0 1 4 0v4.5",
+    ),
     Sliders(
-        "M4 21v-7", "M4 10V3", "M12 21v-9", "M12 8V3", "M20 21v-5", "M20 12V3",
-        "M1 14h6", "M9 8h6", "M17 16h6",
+        "M4 8h6", "M16 8h4", "M13 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z",
+        "M4 16h2", "M12 16h8", "M9 13.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z",
     ),
-    Undo("M9 14L4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"),
-    Redo("M15 14l5-5-5-5", "M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13"),
-    Check("M20 6L9 17l-5-5"),
-    Close("M18 6L6 18", "M6 6l12 12"),
+    Undo("M9 6.5L4.8 10.7 9 14.9", "M5 10.7h9.2a4.8 4.8 0 0 1 0 9.6H11"),
+    Redo("M15 6.5l4.2 4.2L15 14.9", "M19 10.7H9.8a4.8 4.8 0 0 0 0 9.6H13"),
+    Check("M5.5 12.5l4.2 4.2L18.5 8"),
+    Close("M6.5 6.5l11 11", "M17.5 6.5l-11 11"),
 }
 
 @Composable
@@ -88,7 +99,7 @@ fun BoxIconImage(
     tint: Color,
     modifier: Modifier = Modifier,
     size: Dp = 22.dp,
-    strokeWidth: Float = 1.6f,
+    strokeWidth: Float = 1.8f,
 ) {
     val paths = remember(icon) { icon.paths.map { PathParser().parsePathString(it).toPath() } }
     Canvas(modifier.size(size)) {
@@ -112,7 +123,7 @@ fun BoxIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     active: Boolean = false,
-    tint: Color = LocalBoxColors.current.ink.copy(alpha = 0.85f),
+    tint: Color = LocalBoxColors.current.ink.copy(alpha = 0.78f),
     size: Dp = 44.dp,
     iconSize: Dp = 22.dp,
     enabled: Boolean = true,

@@ -10,6 +10,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Professional repository setup: README (English / Persian), license, contributing guide, issue and PR
   templates, security policy, Dependabot, automatic build and release workflow.
 
+## [1.5] - 2026-12
+
+### Changed
+- The machine is now minimal and quieter: one slim rod that fades out at both edges (no end caps or markers),
+  a small pill carriage with a single status dot, and a hairline typebar.
+- The icon set was redrawn in a softer, modern style: rounder corners, slightly bolder strokes, fewer details.
+- Scrolling the page no longer drags the machine along. It stays at its resting line, and only comes to the
+  caret's line when you tap there; scrolling sends it back. While it is elsewhere, a thin caret marks your place.
+
+### Removed
+- The sound on a new line (the bell sample is gone; a new line now makes the same click as any other key).
+- The bell-like vibration pattern on a new line (now one short tick).
+
 ## [1.4] - 2026-12
 
 ### Added

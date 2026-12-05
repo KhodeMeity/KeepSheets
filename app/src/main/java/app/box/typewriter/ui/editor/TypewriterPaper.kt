@@ -234,6 +234,9 @@ fun TypewriterPaper(
     // ---- animation state --------------------------------------------------------------------------
     // Platen position in lines. null = follow the caret; a number = the user scrolled by hand.
     var manual by remember { mutableStateOf<Float?>(null) }
+    // true = the machine has been called to the caret's line (by a tap / selection); false = it rests at the
+    // typing line and stays there while the page is scrolled.
+    var attached by remember { mutableStateOf(false) }
     val headX = remember { Animatable(strikeX) }
     var prevLine by remember { mutableIntStateOf(caretLine) }
     var lastInner by remember { mutableIntStateOf(0) }
@@ -254,13 +257,19 @@ fun TypewriterPaper(
         headX.animateTo(strikeX, spec)
     }
 
-    LaunchedEffect(text) { manual = null } // typing always brings the page back to the caret
+    LaunchedEffect(text) { // typing always brings the page, and the machine, back to the typing line
+        manual = null
+        attached = false
+    }
     LaunchedEffect(caretLine) {
         // the caret moved (arrow keys, selection): if it left the screen, follow it
         val m = manual
         if (m != null) {
             val y = geo.activeTop + (caretLine - m) * lh
-            if (y < 0f || y > geo.canvasH - lh) manual = null
+            if (y < 0f || y > geo.canvasH - lh) {
+                manual = null
+                attached = false
+            }
         }
     }
     val scrollSpec: AnimationSpec<Float> =
@@ -283,7 +292,7 @@ fun TypewriterPaper(
     // 1 = the machine sits at the typing line and the page rolls under it (typing);
     // 0 = the page is held still and the machine stands wherever the caret really is (after a tap / scroll)
     val follow by animateFloatAsState(
-        if (manual == null) 1f else 0f, tween(220, easing = LinearOutSlowInEasing), label = "follow",
+        if (attached) 0f else 1f, tween(260, easing = LinearOutSlowInEasing), label = "follow",
     )
 
     // Cursor blink: flipped twice a second instead of animated every frame, and solid while you type or move
@@ -321,7 +330,8 @@ fun TypewriterPaper(
                 detectTapGestures { p ->
                     if (!drag.hit(p, 8.dp.toPx())) {
                         val off = geo.offsetAt(p)
-                        if (off != geo.caret) manual = geo.scroll // do not let the page jump under the finger
+                        manual = geo.scroll // do not let the page jump under the finger
+                        attached = true     // call the machine to the tapped spot
                         placeCb.value(off)
                     }
                     tapCb.value()
@@ -348,6 +358,7 @@ fun TypewriterPaper(
                             change.consume()
                             val cur = manual ?: geo.scroll
                             manual = (cur - amount.y / geo.lh).coerceIn(0f, geo.maxScroll)
+                            attached = false // scrolling sends the machine back to rest
                         }
                     },
                 )
@@ -363,6 +374,7 @@ fun TypewriterPaper(
                             geo.anchorE = w.second
                             geo.selecting = true
                             manual = geo.scroll
+                            attached = true
                             longCb.value()
                             selectCb.value(w.first, w.second)
                         }
@@ -483,8 +495,19 @@ fun TypewriterPaper(
             }
         }
 
-        // Cursor: a short "=" where the next letter will land, on the caret's own line
-        if (kotlin.math.abs(wantTop - capTop) < 1f) {
+        // Cursor: a short "=" on the machine when it stands on the caret's line, otherwise a thin caret
+        // drawn on the page itself, so you always see where you are.
+        val caretY = activeTop + (caretLine - scroll) * lh
+        if (kotlin.math.abs(caretY - capTop) >= 1.5f && caretY > -lh && caretY < h) {
+            val edgeX = if (activeRtl) headCx + blockW / 2 else headCx - blockW / 2
+            drawRoundRect(
+                colors.accent.copy(alpha = if (cursorOn) 0.9f else 0.12f),
+                Offset(edgeX - 1.dp.toPx(), caretY + lh * 0.16f),
+                Size(2.dp.toPx(), lh * 0.68f),
+                CornerRadius(1.dp.toPx()),
+            )
+        }
+        if (kotlin.math.abs(caretY - capTop) < 1.5f) {
             val cursorAlpha = if (cursorOn) 0.95f else 0.12f
             val cursorLeft = headCx - blockW / 2
             val barH = 2.4.dp.toPx()
