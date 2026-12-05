@@ -1,0 +1,43 @@
+name: Bug report
+description: Something does not work as expected
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a note
+        2. Long-press a word
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown in the APK file name, or Android Settings > Apps > Keep Sheets.
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: Pixel 7, Android 15
+  - type: dropdown
+    id: language
+    attributes:
+      label: Text / keyboard language
+      options:
+        - Persian
+        - English
+        - Mixed Persian and English
+        - Other
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or screen recording
+      description: Drag files here. A short recording helps a lot for animation or caret problems.

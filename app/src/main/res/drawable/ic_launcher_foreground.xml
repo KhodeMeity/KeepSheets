@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- rail -->
+    <path android:fillColor="#FF2B2B2B" android:pathData="M24,63h60v3h-60z" />
+    <!-- carriage body -->
+    <path android:fillColor="#FF2B2B2B" android:pathData="M42,56h24a3,3 0 0 1 3,3v10a3,3 0 0 1 -3,3h-24a3,3 0 0 1 -3,-3v-10a3,3 0 0 1 3,-3z" />
+    <!-- LEDs -->
+    <path android:fillColor="#FFE0A15A" android:pathData="M47,64m-2,0a2,2 0 1,1 4,0a2,2 0 1,1 -4,0" />
+    <path android:fillColor="#FF7FB069" android:pathData="M54,64m-2,0a2,2 0 1,1 4,0a2,2 0 1,1 -4,0" />
+    <path android:fillColor="#FF555555" android:pathData="M61,64m-2,0a2,2 0 1,1 4,0a2,2 0 1,1 -4,0" />
+    <!-- hammer -->
+    <path android:fillColor="#FF2B2B2B" android:pathData="M52,36h4v20h-4z" />
+    <path android:fillColor="#FFB5532D" android:pathData="M49,28h10a1.5,1.5 0 0 1 1.5,1.5v5a1.5,1.5 0 0 1 -1.5,1.5h-10a1.5,1.5 0 0 1 -1.5,-1.5v-5a1.5,1.5 0 0 1 1.5,-1.5z" />
+</vector>
