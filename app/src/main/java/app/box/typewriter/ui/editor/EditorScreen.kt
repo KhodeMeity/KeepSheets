@@ -3,6 +3,8 @@ package app.box.typewriter.ui.editor
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -106,6 +108,9 @@ import app.box.typewriter.ui.theme.latinFamily
 import app.box.typewriter.ui.theme.persianFamily
 import app.box.typewriter.ui.theme.persianInkWeight
 import app.box.typewriter.ui.theme.rememberFonts
+import app.box.typewriter.ui.components.LabelDialog
+import app.box.typewriter.ui.components.NoteActionsSheet
+import app.box.typewriter.ui.components.NoteColors
 import app.box.typewriter.util.EditHistory
 import app.box.typewriter.util.Exporter
 import app.box.typewriter.util.KeyboardLang
@@ -127,6 +132,7 @@ fun EditorScreen(
     settings: Settings,
     onSettings: ((Settings) -> Settings) -> Unit,
     onBack: () -> Unit,
+    onOpenChecklist: (Long) -> Unit,
     vm: EditorViewModel = viewModel(),
 ) {
     val c = LocalBoxColors.current
@@ -147,7 +153,7 @@ fun EditorScreen(
     if (start == null) {
         Box(Modifier.fillMaxSize().background(c.desk))
     } else {
-        EditorBody(start, imagePath, saved, settings, fonts, vm, onSettings, onBack)
+        EditorBody(start, imagePath, saved, settings, fonts, vm, onSettings, onBack, onOpenChecklist)
     }
 }
 
@@ -161,8 +167,14 @@ private fun EditorBody(
     vm: EditorViewModel,
     onSettings: ((Settings) -> Settings) -> Unit,
     onBack: () -> Unit,
+    onOpenChecklist: (Long) -> Unit,
 ) {
-    val c = LocalBoxColors.current
+    val c0 = LocalBoxColors.current
+    val noteColor by vm.color.collectAsState()
+    val pinned by vm.pinned.collectAsState()
+    // the note's colour washes the paper
+    val c = remember(c0, noteColor) { c0.copy(paper = NoteColors.tint(noteColor, c0.paper, c0.dark)) }
+    var labelDialog by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     val app = ctx.applicationContext as BoxApp
     val density = LocalDensity.current
@@ -232,6 +244,24 @@ private fun EditorBody(
         }
     }
 
+    // A page that arrives with long lines (converted from a checklist, restored...) is wrapped once.
+    var didInitialWrap by remember { mutableStateOf(false) }
+    LaunchedEffect(inner) {
+        if (inner > 0 && !didInitialWrap) {
+            didInitialWrap = true
+            val cur = tfv.text
+            if (cur.isNotEmpty()) {
+                val w = wrapAroundEdit(cur, tfv.selection.end, 0, cur.length, inner.toFloat(), defaultRtl) { str, rtl ->
+                    naturalWidth(measurer, str, rtl, styles)
+                }
+                if (w.changed) {
+                    tfv = TextFieldValue(w.text, TextRange(w.caret))
+                    vm.onTextChanged(w.text)
+                }
+            }
+        }
+    }
+    val words = remember(tfv.text) { tfv.text.split(Regex("\\s+")).count { it.isNotBlank() } }
     val history = remember { EditHistory() }
     var historyTick by remember { mutableIntStateOf(0) }
     val onType: (TextFieldValue) -> Unit = onType@{ nv ->
@@ -433,16 +463,48 @@ private fun EditorBody(
     val paperShape = remember { ArchedPaperShape() }
     var shareSheet by remember { mutableStateOf(false) }
     if (shareSheet) {
-        BoxSheet(onDismiss = { shareSheet = false }, title = "SHARE") {
-            SheetRow(BoxIcon.TextFile, "Text file", "The whole note as plain .txt") {
-                shareSheet = false
-                shareText()
-            }
-            SheetRow(BoxIcon.Image, "Picture", "The page as a .png, paper and photo included") {
-                shareSheet = false
-                shareImage()
-            }
-        }
+        NoteActionsSheet(
+            onDismiss = { shareSheet = false },
+            pinned = pinned,
+            color = noteColor,
+            onPin = { shareSheet = false; vm.togglePin() },
+            onColor = { vm.setColor(it) },
+            onLabel = { shareSheet = false; labelDialog = true },
+            onDuplicate = { shareSheet = false; vm.duplicateThen { toast.show("Copy created") } },
+            onArchive = { shareSheet = false; vm.archiveThen(onBack) },
+            onTrash = { shareSheet = false; vm.trashThen(onBack) },
+            top = {
+                SheetRow(BoxIcon.TextFile, "Text file", "The whole note as plain .txt") {
+                    shareSheet = false
+                    shareText()
+                }
+                SheetRow(BoxIcon.Image, "Picture", "The page as a .png, paper and photo included") {
+                    shareSheet = false
+                    shareImage()
+                }
+                SheetRow(BoxIcon.Paper, "PDF", "A4 pages, Persian and English") {
+                    shareSheet = false
+                    if (tfv.text.isBlank()) toast.show("Nothing typed yet.") else Exporter.sharePdf(ctx, tfv.text)
+                }
+                SheetRow(BoxIcon.TextFile, "Markdown (.md)", "First line becomes the heading") {
+                    shareSheet = false
+                    if (tfv.text.isBlank()) toast.show("Nothing typed yet.")
+                    else Exporter.shareMarkdown(ctx, tfv.text, isList = false)
+                }
+                SheetRow(BoxIcon.Checklist, "Convert to checklist", "Every line becomes an item") {
+                    shareSheet = false
+                    vm.convertToChecklistThen(onOpenChecklist)
+                }
+            },
+        )
+    }
+    if (labelDialog) {
+        LabelDialog(
+            topics = topics,
+            current = topic,
+            onDismiss = { labelDialog = false },
+            onPick = { vm.setTopic(it) },
+        )
     }
 
     Box(Modifier.fillMaxSize().background(c.desk)) {
@@ -453,7 +515,7 @@ private fun EditorBody(
                 .imePadding(),
         ) {
             EditorTopBar(
-                count = tfv.text.length, fonts = fonts, topic = topic,
+                count = tfv.text.length, words = words, fonts = fonts, topic = topic,
                 reading = reading, onToggleReading = onToggleReading,
                 canUndo = historyTick >= 0 && history.canUndo, canRedo = historyTick >= 0 && history.canRedo,
                 onUndo = doUndo, onRedo = doRedo,
@@ -478,6 +540,11 @@ private fun EditorBody(
                         onCopy = { str ->
                             clipboard.setPrimaryClip(ClipData.newPlainText("Keep Sheets", str))
                             toast.show("Copied")
+                        },
+                        onOpenLink = { uri ->
+                            runCatching {
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }.onFailure { toast.show("Nothing can open this link") }
                         },
                     )
                 } else {
@@ -597,6 +664,7 @@ private fun EditorBody(
 @Composable
 private fun EditorTopBar(
     count: Int,
+    words: Int,
     fonts: ResolvedFonts,
     topic: String?,
     reading: Boolean,
@@ -633,7 +701,7 @@ private fun EditorTopBar(
             }
         }
         Text(
-            text = String.format(Locale.US, "%,d/%,d", count, CHAR_LIMIT),
+            text = String.format(Locale.US, "%,d w \u00B7 %,d/%,d", words, count, CHAR_LIMIT),
             fontFamily = fonts.chrome,
             fontSize = 12.sp,
             color = if (count >= CHAR_LIMIT * 0.9f) c.accent else c.ink.copy(alpha = 0.7f),
@@ -643,7 +711,7 @@ private fun EditorTopBar(
             if (reading) "Edit" else "Read",
             onToggleReading,
         )
-        BoxIconButton(BoxIcon.Share, "Share", onShare)
+        BoxIconButton(BoxIcon.More, "More", onShare)
     }
 }
 

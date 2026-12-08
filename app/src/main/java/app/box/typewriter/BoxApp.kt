@@ -5,6 +5,8 @@ import androidx.room.Room
 import app.box.typewriter.data.AppDatabase
 import app.box.typewriter.data.MIGRATION_1_2
 import app.box.typewriter.data.MIGRATION_2_3
+import app.box.typewriter.data.MIGRATION_3_4
+import app.box.typewriter.data.NoteOps
 import app.box.typewriter.data.SettingsRepository
 import app.box.typewriter.util.Haptics
 import app.box.typewriter.util.TypeSounds
@@ -19,10 +21,11 @@ class BoxApp : Application() {
 
     val db: AppDatabase by lazy {
         Room.databaseBuilder(this, AppDatabase::class.java, "box.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
     }
     val settingsRepo: SettingsRepository by lazy { SettingsRepository(this) }
+    val noteOps: NoteOps by lazy { NoteOps(this) }
     val sounds: TypeSounds by lazy { TypeSounds(this) }
     val haptics: Haptics by lazy { Haptics(this) }
 }

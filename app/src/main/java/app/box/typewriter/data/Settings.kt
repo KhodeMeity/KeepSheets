@@ -41,6 +41,10 @@ data class Settings(
     val persianFont: PersianFont = PersianFont.IranSansX,
     val sound: Boolean = true,
     val haptics: Boolean = true,
+    /** Home screen: two-column cards (true) or one-column list (false). */
+    val gridView: Boolean = true,
+    /** Salted hash of the app-lock PIN; null = no lock. */
+    val pinHash: String? = null,
 )
 
 private val Context.dataStore by preferencesDataStore(name = "box_settings")
@@ -52,6 +56,8 @@ private val K_LATIN = stringPreferencesKey("latin_font")
 private val K_PERSIAN = stringPreferencesKey("persian_font")
 private val K_SOUND = booleanPreferencesKey("sound")
 private val K_HAPTICS = booleanPreferencesKey("haptics")
+private val K_GRID = booleanPreferencesKey("grid_view")
+private val K_PIN = stringPreferencesKey("pin_hash")
 
 private inline fun <reified T : Enum<T>> String?.toEnum(default: T): T =
     enumValues<T>().firstOrNull { it.name == this } ?: default
@@ -64,6 +70,8 @@ private fun Preferences.toSettings() = Settings(
     persianFont = this[K_PERSIAN].toEnum(PersianFont.IranSansX),
     sound = this[K_SOUND] ?: true,
     haptics = this[K_HAPTICS] ?: true,
+    gridView = this[K_GRID] ?: true,
+    pinHash = this[K_PIN],
 )
 
 class SettingsRepository(private val context: Context) {
@@ -79,6 +87,9 @@ class SettingsRepository(private val context: Context) {
             p[K_PERSIAN] = n.persianFont.name
             p[K_SOUND] = n.sound
             p[K_HAPTICS] = n.haptics
+            p[K_GRID] = n.gridView
+            val pin = n.pinHash
+            if (pin != null) p[K_PIN] = pin else p.remove(K_PIN)
         }
     }
 }

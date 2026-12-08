@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.box.typewriter.BoxApp
 import app.box.typewriter.data.Note
+import app.box.typewriter.util.ChecklistFormat
 import app.box.typewriter.util.ImageUtil
 import app.box.typewriter.util.PhotoFrame
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +52,12 @@ class EditorViewModel(app: Application, private val handle: SavedStateHandle) : 
     private val _photoScale = MutableStateFlow<Float?>(null)
     val photoScale: StateFlow<Float?> = _photoScale.asStateFlow()
 
+    private val _color = MutableStateFlow(0)
+    val color: StateFlow<Int> = _color.asStateFlow()
+
+    private val _pinned = MutableStateFlow(false)
+    val pinned: StateFlow<Boolean> = _pinned.asStateFlow()
+
     private val _topic = MutableStateFlow<String?>(null)
     val topic: StateFlow<String?> = _topic.asStateFlow()
 
@@ -74,6 +81,8 @@ class EditorViewModel(app: Application, private val handle: SavedStateHandle) : 
                 _photoX.value = note.imgX
                 _photoY.value = note.imgY
                 _photoScale.value = note.imgScale
+                _color.value = note.color
+                _pinned.value = note.pinned
                 _topic.value = note.topic
                 createdAt = note.createdAt
             } else {
@@ -144,6 +153,73 @@ class EditorViewModel(app: Application, private val handle: SavedStateHandle) : 
         scheduleSave()
     }
 
+    fun setColor(index: Int) {
+        _color.value = index
+        _saved.value = false
+        scheduleSave()
+    }
+
+    private suspend fun flushNow() {
+        saveJob?.cancel()
+        persist()
+    }
+
+    fun togglePin() {
+        viewModelScope.launch {
+            flushNow()
+            if (noteId > 0) {
+                val v = !_pinned.value
+                boxApp.noteOps.setPinned(listOf(noteId), v)
+                _pinned.value = v
+            }
+        }
+    }
+
+    fun duplicateThen(done: () -> Unit) {
+        viewModelScope.launch {
+            flushNow()
+            if (noteId > 0) boxApp.noteOps.duplicate(listOf(noteId))
+            done()
+        }
+    }
+
+    fun archiveThen(done: () -> Unit) {
+        viewModelScope.launch {
+            flushNow()
+            if (noteId > 0) boxApp.noteOps.setArchived(listOf(noteId), true)
+            done()
+        }
+    }
+
+    fun trashThen(done: () -> Unit) {
+        viewModelScope.launch {
+            flushNow()
+            if (noteId > 0) boxApp.noteOps.trash(listOf(noteId))
+            done()
+        }
+    }
+
+    /** Turns this page into a checklist (every line becomes an item) and reports the note id. */
+    fun convertToChecklistThen(done: (Long) -> Unit) {
+        viewModelScope.launch {
+            flushNow()
+            if (noteId > 0) {
+                val cur = dao.get(noteId)
+                if (cur != null) {
+                    dao.update(
+                        cur.copy(
+                            text = ChecklistFormat.fromPlainText(cur.text), kind = "list",
+                            updatedAt = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+                done(noteId)
+            } else {
+                done(-1L)
+            }
+        }
+    }
+
     fun setTopic(value: String?) {
         _topic.value = value?.trim()?.takeIf { it.isNotEmpty() }
         _saved.value = false
@@ -157,6 +233,7 @@ class EditorViewModel(app: Application, private val handle: SavedStateHandle) : 
         val px = _photoX.value
         val py = _photoY.value
         val ps = _photoScale.value
+        val col = _color.value
         val now = System.currentTimeMillis()
         val empty = text.isBlank() && img == null
         if (noteId <= 0) {
@@ -164,7 +241,7 @@ class EditorViewModel(app: Application, private val handle: SavedStateHandle) : 
                 noteId = dao.insert(
                     Note(
                         text = text, imagePath = img, createdAt = createdAt, updatedAt = now,
-                        topic = topic, imgX = px, imgY = py, imgScale = ps,
+                        topic = topic, imgX = px, imgY = py, imgScale = ps, color = col,
                     ),
                 )
                 handle["noteId"] = noteId
@@ -174,15 +251,19 @@ class EditorViewModel(app: Application, private val handle: SavedStateHandle) : 
             noteId = -1L
             handle["noteId"] = -1L
         } else {
-            dao.update(
-                Note(
-                    id = noteId, text = text, imagePath = img, createdAt = createdAt, updatedAt = now,
-                    topic = topic, imgX = px, imgY = py, imgScale = ps,
-                ),
-            )
+            // only touch what the editor owns; pinned / archived / trashed may have been changed meanwhile
+            val cur = dao.get(noteId)
+            if (cur != null) {
+                dao.update(
+                    cur.copy(
+                        text = text, imagePath = img, updatedAt = now,
+                        topic = topic, imgX = px, imgY = py, imgScale = ps, color = col,
+                    ),
+                )
+            }
         }
         _saved.value = currentText == text && _imagePath.value == img &&
-            _topic.value == topic && _photoX.value == px && _photoY.value == py &&
+            _topic.value == topic && _color.value == col && _photoX.value == px && _photoY.value == py &&
             _photoScale.value == ps
     }
 }

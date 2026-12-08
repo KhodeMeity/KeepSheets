@@ -4,6 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfDocument
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
@@ -42,6 +47,64 @@ object Exporter {
         val f = File(exportsDir(ctx), "KeepSheets-note-${stamp()}.txt")
         f.writeText(text, Charsets.UTF_8)
         share(ctx, f, "text/plain")
+    }
+
+    /** Markdown: the first line becomes the heading; checklists become task lists. */
+    fun shareMarkdown(ctx: Context, text: String, isList: Boolean) {
+        val md = if (isList) {
+            ChecklistFormat.toMarkdown(text)
+        } else {
+            val lines = text.trimEnd().lines()
+            val first = lines.indexOfFirst { it.isNotBlank() }
+            if (first < 0) {
+                ""
+            } else {
+                "# ${lines[first].trim()}\n\n" + lines.drop(first + 1).joinToString("\n").trim() + "\n"
+            }
+        }
+        val f = File(exportsDir(ctx), "KeepSheets-note-${stamp()}.md")
+        f.writeText(md, Charsets.UTF_8)
+        share(ctx, f, "text/markdown")
+    }
+
+    /** A4 PDF of the text (Persian and English), broken between lines so no line is cut in half. */
+    fun sharePdf(ctx: Context, text: String) {
+        val pageW = 595
+        val pageH = 842
+        val margin = 48
+        val contentW = pageW - 2 * margin
+        val contentH = pageH - 2 * margin
+        val paint = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 13f
+            color = android.graphics.Color.BLACK
+        }
+        val body = text.trimEnd().ifEmpty { " " }
+        val layout = StaticLayout.Builder.obtain(body, 0, body.length, paint, contentW)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
+            .setLineSpacing(0f, 1.3f)
+            .build()
+        val doc = PdfDocument()
+        var line = 0
+        var pageNo = 1
+        while (line < layout.lineCount) {
+            val top = layout.getLineTop(line)
+            var end = line
+            while (end + 1 < layout.lineCount && layout.getLineBottom(end + 1) - top <= contentH) end++
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNo).create())
+            val cv = page.canvas
+            cv.translate(margin.toFloat(), margin.toFloat())
+            cv.clipRect(0f, 0f, contentW.toFloat(), (layout.getLineBottom(end) - top).toFloat())
+            cv.translate(0f, -top.toFloat())
+            layout.draw(cv)
+            doc.finishPage(page)
+            line = end + 1
+            pageNo++
+        }
+        val f = File(exportsDir(ctx), "KeepSheets-note-${stamp()}.pdf")
+        f.outputStream().use { doc.writeTo(it) }
+        doc.close()
+        share(ctx, f, "application/pdf")
     }
 
     fun share(ctx: Context, file: File, mime: String) {

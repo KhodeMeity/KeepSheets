@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +46,8 @@ import androidx.compose.ui.unit.sp
 import app.box.typewriter.ui.components.KeyCap
 import app.box.typewriter.ui.theme.BoxColors
 import app.box.typewriter.ui.theme.LocalBoxColors
+import app.box.typewriter.util.LinkFinder
+import app.box.typewriter.util.LinkSpan
 import app.box.typewriter.util.PaperGrain
 import app.box.typewriter.util.PhotoFrame
 import app.box.typewriter.util.drawTapedPhoto
@@ -65,6 +68,7 @@ private class ReadGeo {
     var anchorS = 0
     var anchorE = 0
     var selecting = false
+    var links: List<LinkSpan> = emptyList()
 
     fun offsetAt(p: Offset): Int {
         val m = measurer ?: return 0
@@ -108,6 +112,7 @@ fun ReadingPaper(
     defaultRtl: Boolean,
     onInnerWidth: (Int) -> Unit,
     onCopy: (String) -> Unit,
+    onOpenLink: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -130,6 +135,8 @@ fun ReadingPaper(
     val dirs = remember(lines, defaultRtl) { computeDirections(lines, defaultRtl) }
     val grainBrush = remember(colors.dark) { PaperGrain.brush(colors.dark) }
     val geo = remember { ReadGeo() }
+    val openLink = rememberUpdatedState(onOpenLink)
+    val links = remember(shown) { LinkFinder.find(shown) }
     var selStart by remember(shown) { mutableIntStateOf(-1) }
     var selEnd by remember(shown) { mutableIntStateOf(-1) }
     val hasSel = selStart >= 0 && selEnd > selStart
@@ -170,6 +177,7 @@ fun ReadingPaper(
         val contentPx = maxOf(maxOf(textBottom, photoBottom) + lh * 3f, viewportPx)
 
         geo.text = shown
+        geo.links = links
         geo.lines = lines
         geo.starts = starts
         geo.dirs = dirs
@@ -185,9 +193,15 @@ fun ReadingPaper(
                 Modifier
                     .fillMaxWidth()
                     .height(with(density) { contentPx.toDp() })
-                    // tap anywhere: drop the selection
+                    // tap: drop the selection, or open the link / phone number under the finger
                     .pointerInput(Unit) {
-                        detectTapGestures { selStart = -1; selEnd = -1 }
+                        detectTapGestures { p ->
+                            selStart = -1
+                            selEnd = -1
+                            val off = geo.offsetAt(p)
+                            val hit = geo.links.firstOrNull { off >= it.start && off < it.end }
+                            if (hit != null) openLink.value(hit.uri)
+                        }
                     }
                     // long press (+ drag): select a word, then stretch the selection
                     .pointerInput(Unit) {
@@ -241,6 +255,23 @@ fun ReadingPaper(
                         val ty = y + (lh - layout.size.height) / 2f
                         drawText(layout, topLeft = Offset(padPx + 0.5f, ty + 0.4f), alpha = 0.28f)
                         drawText(layout, topLeft = Offset(padPx, ty))
+                    }
+                    // underline links and phone numbers
+                    for (lk in links) {
+                        for (i in lines.indices) {
+                            val ls = starts[i]
+                            val le = ls + lines[i].length
+                            if (lk.end <= ls || lk.start >= le) continue
+                            val from = maxOf(lk.start, ls) - ls
+                            val to = minOf(lk.end, le) - ls
+                            if (from >= to) continue
+                            val layout = layoutFor(lines[i], dirs[i])
+                            val b = layout.getPathForRange(from, to).getBounds()
+                            val y = textTop + i * lh + (lh - layout.size.height) / 2f + b.bottom
+                            drawLine(
+                                colors.accent, Offset(padPx + b.left, y), Offset(padPx + b.right, y), 1.5.dp.toPx(),
+                            )
+                        }
                     }
                 }
             }

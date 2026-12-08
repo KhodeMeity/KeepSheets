@@ -8,7 +8,7 @@ and the sound / haptic helpers.
 
 | Package | Responsibility |
 |---|---|
-| `data` | `Note` entity, DAO and Room database (migrations are explicit, never destructive); `Settings` in DataStore |
+| `data` | `NoteOps` (pin / colour / label / archive / trash / duplicate), `Note` entity, DAO and Room database (migrations are explicit, never destructive); `Settings` in DataStore |
 | `ui.editor` | `EditorScreen` (state, IME, gestures wiring), `TypewriterPaper` (edit mode canvas), `ReadingPaper` (read mode), `TypewriterText` (direction + wrapping), `EditorViewModel` (debounced saving) |
 | `ui.components` | Drawing of the rail and carriage, the line-icon set, paper-style dialog / sheet / slider / switch / toast |
 | `ui.home`, `ui.studio` | Note list with topic filter; appearance settings with live preview |
@@ -44,3 +44,11 @@ and the sound / haptic helpers.
 * `.github/workflows/build.yml` builds on every push / PR, uploads the APK as an artifact, refreshes the rolling
   `latest` pre-release on the default branch and attaches the APK to tagged releases.
 * `-PappVersionName` / `-PappVersionCode` override the version (CI passes them).
+
+## Notes of different kinds
+
+* `Note.kind` is `"text"` (typewriter page) or `"list"` (checklist). A checklist is stored in the same `text` column
+  (`ChecklistFormat`): first line is the title, then `[ ] item` / `[x] item`, two leading spaces = indented.
+  This way backup, export, duplicate and search work for both kinds without extra tables.
+* Trash is soft: `trashedAt` is set, and `NoteOps.purgeOldTrash()` removes notes older than 7 days when Home opens.
+* The PIN lock keeps only a salted SHA-256 hash in DataStore (`AppLock`); it is a convenience lock, not encryption.

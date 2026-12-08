@@ -10,6 +10,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Professional repository setup: README (English / Persian), license, contributing guide, issue and PR
   templates, security policy, Dependabot, automatic build and release workflow.
 
+## [1.6] - 2026-12
+
+### Added (inspired by Google Keep, all offline)
+- **Home redesign**: card grid or list (toggle), instant search, pinned notes on top, note colours, labels, and
+  filters (label, colour, lists, photos).
+- **Archive and Trash**: archive old notes; deleted notes stay in the trash for 7 days and can be restored.
+- **Multi-select**: long-press a card, then pin, colour, label, archive, copy or delete several notes at once.
+- **Checklists**: new note type with check boxes, a "Completed" section, uncheck all / delete completed, indent,
+  move up / down, and conversion to and from a text page.
+- **Note colours** tint the card and the editor page.
+- **Duplicate** a note (with its photo).
+- **Export** as PDF and Markdown in addition to text and picture.
+- **Local backup and restore** (.zip with notes and photos) from Studio.
+- **App lock** with a 4-digit PIN (Studio); locks again after 30 seconds in the background.
+- Word counter next to the character counter; links and phone numbers in reading mode are underlined and tappable.
+- A page that arrives with long lines (converted from a checklist) is wrapped once on opening.
+
+### Changed
+- The cursor is the classic blinking block again (the "=" cursor is gone).
+- The share button became a "more" menu with all note actions.
+
 ## [1.5] - 2026-12
 
 ### Changed

@@ -39,6 +39,24 @@ import app.box.typewriter.data.PaperType
 import app.box.typewriter.data.PersianFont
 import app.box.typewriter.data.Settings
 import app.box.typewriter.data.ThemeMode
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.Dialog
+import app.box.typewriter.ui.components.BoxIcon
+import app.box.typewriter.ui.components.BoxIconImage
+import app.box.typewriter.ui.components.PinPad
+import app.box.typewriter.util.AppLock
+import app.box.typewriter.util.Backup
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import app.box.typewriter.ui.components.BoxToggle
 import app.box.typewriter.ui.components.KeyCap
 import app.box.typewriter.ui.theme.LocalBoxColors
@@ -58,6 +76,95 @@ fun StudioScreen(
 ) {
     val c = LocalBoxColors.current
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // 0 = closed, 1 = choose a PIN, 2 = repeat it, 3 = enter the current PIN to switch the lock off
+    var pinStep by remember { mutableStateOf(0) }
+    var firstPin by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf(false) }
+
+    val backupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching { Backup.export(ctx, uri) }
+                    .onSuccess { Toast.makeText(ctx, "Backed up $it notes", Toast.LENGTH_LONG).show() }
+                    .onFailure { Toast.makeText(ctx, "Backup failed", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching { Backup.restore(ctx, uri) }
+                    .onSuccess { Toast.makeText(ctx, "Restored $it notes", Toast.LENGTH_LONG).show() }
+                    .onFailure { Toast.makeText(ctx, "This is not a valid backup", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    if (pinStep != 0) {
+        Dialog(onDismissRequest = { pinStep = 0; firstPin = ""; pinError = false }) {
+            val shape = RoundedCornerShape(26.dp)
+            Box(
+                Modifier
+                    .clip(shape)
+                    .background(c.panel)
+                    .border(1.dp, c.outline, shape)
+                    .padding(horizontal = 28.dp, vertical = 30.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                PinPad(
+                    title = when (pinStep) {
+                        1 -> "Choose a PIN"
+                        2 -> "Repeat the PIN"
+                        else -> "Enter your PIN"
+                    },
+                    subtitle = when (pinStep) {
+                        1 -> "4 digits, asked when the app opens"
+                        2 -> "Type the same 4 digits again"
+                        else -> "to switch the lock off"
+                    },
+                    error = pinError,
+                    onComplete = { pin ->
+                        when (pinStep) {
+                            1 -> {
+                                firstPin = pin
+                                pinError = false
+                                pinStep = 2
+                            }
+                            2 -> {
+                                if (pin == firstPin) {
+                                    val hash = AppLock.create(pin)
+                                    onSettings { it.copy(pinHash = hash) }
+                                    AppLock.locked = false
+                                    pinStep = 0
+                                    firstPin = ""
+                                    pinError = false
+                                } else {
+                                    pinError = true
+                                    firstPin = ""
+                                    pinStep = 1
+                                }
+                            }
+                            else -> {
+                                val stored = settings.pinHash
+                                if (stored != null && AppLock.verify(pin, stored)) {
+                                    onSettings { it.copy(pinHash = null) }
+                                    pinStep = 0
+                                    pinError = false
+                                } else {
+                                    pinError = true
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
 
     Column(
         Modifier
@@ -163,13 +270,48 @@ fun StudioScreen(
         }
 
         Section("FEEDBACK")
-        ToggleRow("Key sounds", "Clack, thud and the carriage bell", settings.sound) { v ->
+        ToggleRow("Key sounds", "A soft key click on every key", settings.sound) { v ->
             onSettings { it.copy(sound = v) }
         }
         ToggleRow("Haptics", "A tiny tick under your fingertip", settings.haptics) { v ->
             onSettings { it.copy(haptics = v) }
         }
+
+        Section("SECURITY")
+        ToggleRow("App lock", "Ask for a 4-digit PIN when the app opens", settings.pinHash != null) { v ->
+            pinError = false
+            firstPin = ""
+            pinStep = if (v) 1 else 3
+        }
+
+        Section("BACKUP")
+        ActionRow(BoxIcon.Download, "Back up notes", "Save every note and photo in one .zip file") {
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+            backupLauncher.launch("KeepSheets-backup-$stamp.zip")
+        }
+        ActionRow(BoxIcon.Upload, "Restore from backup", "Adds the notes from a backup file") {
+            restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+        }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun ActionRow(icon: BoxIcon, title: String, subtitle: String, onClick: () -> Unit) {
+    val c = LocalBoxColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BoxIconImage(icon, c.ink.copy(alpha = 0.75f), size = 22.dp)
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(title, fontSize = 15.sp, color = c.ink)
+            Text(subtitle, fontSize = 12.sp, color = c.ink.copy(alpha = 0.45f))
+        }
     }
 }
 

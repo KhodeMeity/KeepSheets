@@ -36,6 +36,13 @@ It is built for people who write in **Persian and English** and want the letters
 - The first-line hint and the carriage side follow the active keyboard (Persian or English)
 - Six bundled Persian typefaces plus an optional Latin set
 
+**Organise like Google Keep (all offline)**
+- Card grid or list, instant search, pinned notes, colours, labels and filters
+- Checklists with a "Completed" section, indent and reordering; convert between checklist and page
+- Archive, trash (7-day restore), multi-select, duplicate
+- Export as text, picture, PDF or Markdown; local backup and restore as one `.zip`
+- App lock with a 4-digit PIN
+
 **Pages and photos**
 - Attach a photo from the gallery or camera; it is taped to the sheet, can be dragged anywhere and resized
 - Topics (`#`) to group notes, with filtering on the home screen
@@ -99,7 +106,12 @@ Gradle (Kotlin DSL) · GitHub Actions.
 
 ## Roadmap
 
-- [ ] Search across notes
+- [x] Search across notes
+- [ ] Freehand drawing notes (pen, marker, highlighter, eraser)
+- [ ] Voice notes
+- [ ] Home-screen widgets
+- [ ] Fingerprint / biometric unlock and per-note lock
+- [ ] Drag-and-drop reordering in checklists
 - [ ] Persian translation of the app's own labels
 - [ ] Unit tests for text wrapping and caret mapping
 - [ ] Optional release signing for store distribution

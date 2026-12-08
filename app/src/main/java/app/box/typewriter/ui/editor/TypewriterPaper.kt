@@ -501,26 +501,21 @@ fun TypewriterPaper(
         if (kotlin.math.abs(caretY - capTop) >= 1.5f && caretY > -lh && caretY < h) {
             val edgeX = if (activeRtl) headCx + blockW / 2 else headCx - blockW / 2
             drawRoundRect(
-                colors.accent.copy(alpha = if (cursorOn) 0.9f else 0.12f),
+                colors.ink.copy(alpha = if (cursorOn) 0.6f else 0.1f),
                 Offset(edgeX - 1.dp.toPx(), caretY + lh * 0.16f),
                 Size(2.dp.toPx(), lh * 0.68f),
                 CornerRadius(1.dp.toPx()),
             )
         }
         if (kotlin.math.abs(caretY - capTop) < 1.5f) {
-            val cursorAlpha = if (cursorOn) 0.95f else 0.12f
+            // the classic block cursor, blinking, on the line the machine stands on
             val cursorLeft = headCx - blockW / 2
-            val barH = 2.4.dp.toPx()
-            val barGap = 3.2.dp.toPx()
-            val barsTop = capTop + lh * 0.55f - (2 * barH + barGap) / 2f
-            for (k in 0..1) {
-                drawRoundRect(
-                    colors.accent.copy(alpha = cursorAlpha),
-                    Offset(cursorLeft, barsTop + k * (barH + barGap)),
-                    Size(blockW, barH),
-                    CornerRadius(1.dp.toPx()),
-                )
-            }
+            drawRoundRect(
+                colors.ink.copy(alpha = if (cursorOn) 0.5f else 0.06f),
+                Offset(cursorLeft, capTop + lh * 0.12f),
+                Size(blockW, lh * 0.76f),
+                CornerRadius(1.5.dp.toPx()),
+            )
         }
 
         // Rail and carriage

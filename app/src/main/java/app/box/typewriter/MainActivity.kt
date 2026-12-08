@@ -2,6 +2,7 @@ package app.box.typewriter
 
 import android.graphics.Color as AColor
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -45,7 +46,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -56,7 +60,10 @@ import app.box.typewriter.ui.components.BoxIcon
 import app.box.typewriter.ui.components.BoxIconImage
 import app.box.typewriter.ui.components.LocalChromeFont
 import app.box.typewriter.data.ThemeMode
+import app.box.typewriter.ui.components.PinPad
+import app.box.typewriter.ui.editor.ChecklistScreen
 import app.box.typewriter.ui.editor.EditorScreen
+import app.box.typewriter.util.AppLock
 import app.box.typewriter.ui.home.HomeScreen
 import app.box.typewriter.ui.studio.StudioScreen
 import app.box.typewriter.ui.theme.BoxTheme
@@ -69,8 +76,22 @@ import kotlinx.coroutines.launch
 private const val ROUTE_HOME = "home"
 private const val ROUTE_STUDIO = "studio"
 private const val ROUTE_EDITOR = "editor/{noteId}"
+private const val ROUTE_CHECKLIST = "checklist/{noteId}"
 
 class MainActivity : ComponentActivity() {
+    private var stoppedAt = 0L
+
+    // Lock again when the app comes back after being away for more than half a minute.
+    override fun onStop() {
+        super.onStop()
+        stoppedAt = SystemClock.elapsedRealtime()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (stoppedAt != 0L && SystemClock.elapsedRealtime() - stoppedAt > 30_000L) AppLock.locked = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as BoxApp
@@ -120,6 +141,10 @@ private fun BoxRoot(settings: Settings, onSettings: ((Settings) -> Settings) -> 
     val showBar = route == ROUTE_HOME || route == ROUTE_STUDIO
 
     CompositionLocalProvider(LocalChromeFont provides fonts.chrome) {
+    val pin = settings.pinHash
+    if (pin != null && AppLock.locked) {
+        PinGate(pin)
+    } else {
     Column(Modifier.fillMaxSize().background(c.desk)) {
         NavHost(
             navController = nav,
@@ -132,9 +157,14 @@ private fun BoxRoot(settings: Settings, onSettings: ((Settings) -> Settings) -> 
         ) {
             composable(ROUTE_HOME) {
                 HomeScreen(
+                    settings = settings,
+                    onSettings = onSettings,
                     fonts = fonts,
                     onNewNote = { nav.navigate("editor/-1") },
-                    onOpenNote = { id -> nav.navigate("editor/$id") },
+                    onNewList = { nav.navigate("checklist/-1") },
+                    onOpenNote = { id, kind ->
+                        if (kind == "list") nav.navigate("checklist/$id") else nav.navigate("editor/$id")
+                    },
                 )
             }
             composable(ROUTE_STUDIO) {
@@ -147,11 +177,57 @@ private fun BoxRoot(settings: Settings, onSettings: ((Settings) -> Settings) -> 
                 enterTransition = { fadeIn(tween(320)) + scaleIn(tween(320), initialScale = 0.94f) },
                 popExitTransition = { fadeOut(tween(220)) + scaleOut(tween(220), targetScale = 0.94f) },
             ) {
-                EditorScreen(settings = settings, onSettings = onSettings, onBack = { nav.popBackStack() })
+                EditorScreen(
+                    settings = settings,
+                    onSettings = onSettings,
+                    onBack = { nav.popBackStack() },
+                    onOpenChecklist = { id ->
+                        nav.navigate("checklist/$id") { popUpTo(ROUTE_EDITOR) { inclusive = true } }
+                    },
+                )
+            }
+            composable(
+                route = ROUTE_CHECKLIST,
+                arguments = listOf(navArgument("noteId") { type = NavType.LongType; defaultValue = -1L }),
+                enterTransition = { fadeIn(tween(320)) + scaleIn(tween(320), initialScale = 0.94f) },
+                popExitTransition = { fadeOut(tween(220)) + scaleOut(tween(220), targetScale = 0.94f) },
+            ) {
+                ChecklistScreen(
+                    fonts = fonts,
+                    onBack = { nav.popBackStack() },
+                    onOpenText = { id ->
+                        nav.navigate("editor/$id") { popUpTo(ROUTE_CHECKLIST) { inclusive = true } }
+                    },
+                )
             }
         }
         if (showBar) BoxNavBar(nav, route, fonts)
     }
+    }
+    }
+}
+
+@Composable
+private fun PinGate(stored: String) {
+    val c = LocalBoxColors.current
+    var error by remember { mutableStateOf(false) }
+    Box(
+        Modifier.fillMaxSize().background(c.desk).statusBarsPadding().navigationBarsPadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        PinPad(
+            title = "Keep Sheets",
+            subtitle = "Enter your PIN",
+            error = error,
+            onComplete = { pin ->
+                if (AppLock.verify(pin, stored)) {
+                    error = false
+                    AppLock.locked = false
+                } else {
+                    error = true
+                }
+            },
+        )
     }
 }
 
