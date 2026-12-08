@@ -10,6 +10,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Professional repository setup: README (English / Persian), license, contributing guide, issue and PR
   templates, security policy, Dependabot, automatic build and release workflow.
 
+## [1.6.1] - 2026-12
+
+### Fixed
+- Build error: `android.net.Uri` was imported twice in the editor screen.
+
 ## [1.6] - 2026-12
 
 ### Added (inspired by Google Keep, all offline)
