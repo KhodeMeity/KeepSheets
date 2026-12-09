@@ -122,7 +122,7 @@ fun ChecklistScreen(
                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
                         ) {
                             item(key = "title") {
-                                TitleField(vm.title, fonts) { vm.setTitle(it) }
+                                TitleField(vm.title, fonts) { vm.updateTitle(it) }
                             }
                             items(active, key = { it.id }) { item ->
                                 ChecklistRow(
@@ -205,7 +205,7 @@ fun ChecklistScreen(
                 pinned = vm.pinned,
                 color = vm.color,
                 onPin = { actions = false; vm.togglePin() },
-                onColor = { vm.setColor(it) },
+                onColor = { vm.changeColor(it) },
                 onLabel = { actions = false; labelDialog = true },
                 onDuplicate = { actions = false; vm.duplicateThen { toast.show("Copy created") } },
                 onArchive = { actions = false; vm.archiveThen(onBack) },
@@ -235,7 +235,7 @@ fun ChecklistScreen(
                 topics = topics,
                 current = vm.topic,
                 onDismiss = { labelDialog = false },
-                onPick = { vm.setTopic(it) },
+                onPick = { vm.changeTopic(it) },
             )
         }
     }

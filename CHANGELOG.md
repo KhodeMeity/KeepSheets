@@ -10,6 +10,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Professional repository setup: README (English / Persian), license, contributing guide, issue and PR
   templates, security policy, Dependabot, automatic build and release workflow.
 
+## [1.6.2] - 2026-12
+
+### Fixed
+- Build error in the checklist view model: functions named like the setters of `title`, `topic` and `color`
+  clashed on the JVM; they are now `updateTitle`, `changeTopic` and `changeColor`.
+
 ## [1.6.1] - 2026-12
 
 ### Fixed

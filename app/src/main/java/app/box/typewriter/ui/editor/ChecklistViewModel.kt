@@ -75,7 +75,7 @@ class ChecklistViewModel(app: Application, private val handle: SavedStateHandle)
 
     private fun indexOf(id: Long) = items.indexOfFirst { it.id == id }
 
-    fun setTitle(t: String) {
+    fun updateTitle(t: String) {
         title = t.replace('\n', ' ')
         touch()
     }
@@ -151,12 +151,12 @@ class ChecklistViewModel(app: Application, private val handle: SavedStateHandle)
         touch()
     }
 
-    fun setTopic(t: String?) {
+    fun changeTopic(t: String?) {
         topic = t?.trim()?.takeIf { it.isNotEmpty() }
         touch()
     }
 
-    fun setColor(i: Int) {
+    fun changeColor(i: Int) {
         color = i
         touch()
     }
