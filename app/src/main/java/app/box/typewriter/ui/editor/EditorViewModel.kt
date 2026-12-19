@@ -10,6 +10,9 @@ import app.box.typewriter.data.Note
 import app.box.typewriter.util.ChecklistFormat
 import app.box.typewriter.util.ImageUtil
 import app.box.typewriter.util.PhotoFrame
+import app.box.typewriter.util.Rich
+import app.box.typewriter.util.RichCodec
+import app.box.typewriter.util.RichEdit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -35,6 +38,11 @@ class EditorViewModel(app: Application, private val handle: SavedStateHandle) : 
     private var noteId: Long = handle.get<Long>("noteId") ?: -1L
     private var createdAt = System.currentTimeMillis()
     private var currentText = ""
+    private var currentRich = Rich.Empty
+
+    /** Headers / spans the note was opened with (valid once [initial] is non-null). */
+    var initialRich: Rich = Rich.Empty
+        private set
 
     private val _initial = MutableStateFlow<String?>(null) // null while loading
     val initial: StateFlow<String?> = _initial.asStateFlow()
@@ -77,6 +85,8 @@ class EditorViewModel(app: Application, private val handle: SavedStateHandle) : 
             val note = if (noteId > 0) dao.get(noteId) else null
             if (note != null) {
                 currentText = note.text
+                initialRich = RichCodec.decode(note.spans, note.headers, note.text)
+                currentRich = initialRich
                 _imagePath.value = note.imagePath
                 _photoX.value = note.imgX
                 _photoY.value = note.imgY
@@ -92,8 +102,11 @@ class EditorViewModel(app: Application, private val handle: SavedStateHandle) : 
         }
     }
 
-    fun onTextChanged(text: String) {
-        currentText = text
+    /** [text] / [rich] are the page and its formatting as the editor has them; a sheet holds [NOTE_CHAR_LIMIT] characters. */
+    fun onTextChanged(text: String, rich: Rich) {
+        val fit = boxApp.noteOps.fitToSheet(text)
+        currentText = fit
+        currentRich = if (fit.length == text.length) rich else RichEdit.normalize(fit, rich)
         _saved.value = false
         scheduleSave()
     }
@@ -209,6 +222,7 @@ class EditorViewModel(app: Application, private val handle: SavedStateHandle) : 
                     dao.update(
                         cur.copy(
                             text = ChecklistFormat.fromPlainText(cur.text), kind = "list",
+                            spans = null, headers = null, // offsets mean nothing once the lines are rewritten
                             updatedAt = System.currentTimeMillis(),
                         ),
                     )
@@ -228,6 +242,9 @@ class EditorViewModel(app: Application, private val handle: SavedStateHandle) : 
 
     private suspend fun persist() = mutex.withLock {
         val text = currentText
+        val rich = currentRich
+        val spansJson = RichCodec.encodeSpans(rich.spans)
+        val headersJson = RichCodec.encodeHeaders(rich.headers)
         val img = _imagePath.value
         val topic = _topic.value
         val px = _photoX.value
@@ -242,6 +259,7 @@ class EditorViewModel(app: Application, private val handle: SavedStateHandle) : 
                     Note(
                         text = text, imagePath = img, createdAt = createdAt, updatedAt = now,
                         topic = topic, imgX = px, imgY = py, imgScale = ps, color = col,
+                        spans = spansJson, headers = headersJson,
                     ),
                 )
                 handle["noteId"] = noteId
@@ -258,11 +276,12 @@ class EditorViewModel(app: Application, private val handle: SavedStateHandle) : 
                     cur.copy(
                         text = text, imagePath = img, updatedAt = now,
                         topic = topic, imgX = px, imgY = py, imgScale = ps, color = col,
+                        spans = spansJson, headers = headersJson,
                     ),
                 )
             }
         }
-        _saved.value = currentText == text && _imagePath.value == img &&
+        _saved.value = currentText == text && currentRich == rich && _imagePath.value == img &&
             _topic.value == topic && _color.value == col && _photoX.value == px && _photoY.value == py &&
             _photoScale.value == ps
     }

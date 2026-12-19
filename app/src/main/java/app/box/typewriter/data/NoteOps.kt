@@ -7,6 +7,9 @@ import java.io.File
 class NoteOps(private val app: BoxApp) {
     private val dao get() = app.db.noteDao()
 
+    /** Page text trimmed to what one sheet can hold. */
+    fun fitToSheet(text: String): String = if (text.length > NOTE_CHAR_LIMIT) text.take(NOTE_CHAR_LIMIT) else text
+
     private suspend fun change(ids: Collection<Long>, f: (Note) -> Note) {
         for (id in ids) {
             val n = dao.get(id) ?: continue
@@ -15,6 +18,10 @@ class NoteOps(private val app: BoxApp) {
     }
 
     suspend fun setPinned(ids: Collection<Long>, pinned: Boolean) = change(ids) { it.copy(pinned = pinned) }
+
+    /** Replaces the formatting (spans / headers JSON) of one note. */
+    suspend fun setRich(id: Long, spans: String?, headers: String?) =
+        change(listOf(id)) { it.copy(spans = spans, headers = headers) }
 
     suspend fun setColor(ids: Collection<Long>, color: Int) = change(ids) { it.copy(color = color) }
 

@@ -29,7 +29,7 @@ It is built for people who write in **Persian and English** and want the letters
 - Typewriter editor: fixed typing line, platen scroll, carriage + typebar that strike on every key, optional sounds and haptics
 - Tap to place the caret anywhere, long-press to select, copy / cut / paste, undo / redo, free scrolling
 - Hard wrap that keeps the caret on the same character, even when you edit in the middle of a page
-- Page limit of 3,000 characters, with a gentle "out of paper" notice
+- Page limit of 5,000 characters, with a gentle "out of paper" notice
 
 **Persian first**
 - Direction is detected per line (RTL / LTR), Arabic-script letters keep their joins

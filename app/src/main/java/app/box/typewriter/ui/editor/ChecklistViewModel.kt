@@ -251,7 +251,7 @@ class ChecklistViewModel(app: Application, private val handle: SavedStateHandle)
                 if (cur != null) {
                     dao.update(
                         cur.copy(
-                            text = ChecklistFormat.toPlainText(cur.text), kind = "text",
+                            text = boxApp.noteOps.fitToSheet(ChecklistFormat.toPlainText(cur.text)), kind = "text",
                             updatedAt = System.currentTimeMillis(),
                         ),
                     )

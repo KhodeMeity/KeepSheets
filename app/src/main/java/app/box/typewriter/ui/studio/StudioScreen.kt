@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.box.typewriter.data.LatinFont
+import app.box.typewriter.data.ListMarker
 import app.box.typewriter.data.PaperType
 import app.box.typewriter.data.PersianFont
 import app.box.typewriter.data.Settings
@@ -275,6 +276,21 @@ fun StudioScreen(
         }
         ToggleRow("Haptics", "A tiny tick under your fingertip", settings.haptics) { v ->
             onSettings { it.copy(haptics = v) }
+        }
+
+        Section("WRITING")
+        ToggleRow("Auto-list on Enter", "Enter continues a \u2022 \u25AA 1. \u2192 marker; Enter on an empty one ends the list", settings.autoList) { v ->
+            onSettings { it.copy(autoList = v) }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ListMarker.entries.forEach { m ->
+                val sel = settings.listMarker == m
+                KeyCap(selected = sel, onClick = { onSettings { it.copy(listMarker = m) } }) {
+                    Text(m.glyph, fontSize = 16.sp, color = if (sel) c.onAccent else c.ink)
+                    Spacer(Modifier.width(8.dp))
+                    Text(m.label, fontSize = 12.sp, color = (if (sel) c.onAccent else c.ink).copy(alpha = 0.75f))
+                }
+            }
         }
 
         Section("SECURITY")

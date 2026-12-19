@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- 5,000 characters per sheet (was 3,000); undo history is now stored as small deltas.
+- Large / Small headers (H1 / H2, nestable), with collapse / expand and a header jump bar in reading mode.
+- Colour, size and font for any selected text, from one floating selection toolbar.
+- Auto-list on Enter (dot, square, numbered, arrow) with a toolbar tray and a Settings toggle.
+- Selection handles with word-snapping drag, plus expand-to-sentence / paragraph / next-block buttons.
+- 21 new Persian typefaces (IRANYekan X, Kalameh, Tajrid, Meem, Pofak, Bavan, Hamrah, Nimkat, Onvan, Pesteh,
+  Gofteh, Shiveh x3, Dabir x3, MyBaby x3, Toodeh); new minimalist launcher icon.
+- Database version 5 (`spans`, `headers` columns); backups gain optional `spans` / `headers` keys.
 - Professional repository setup: README (English / Persian), license, contributing guide, issue and PR
   templates, security policy, Dependabot, automatic build and release workflow.
 

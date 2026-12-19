@@ -17,6 +17,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -38,6 +41,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextRange
@@ -50,8 +54,10 @@ import app.box.typewriter.ui.components.drawRail
 import app.box.typewriter.ui.theme.BoxColors
 import app.box.typewriter.util.PaperGrain
 import app.box.typewriter.util.PhotoFrame
+import app.box.typewriter.util.SelectionExpand
 import app.box.typewriter.util.drawTapedPhoto
 import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.math.floor
 import kotlin.math.sin
 
@@ -95,6 +101,8 @@ private class PaperGeo {
     var dirs: List<Boolean> = listOf(false)
     var styles: LineStyles? = null
     var measurer: TextMeasurer? = null
+    /** The (styled) line [i] as it is drawn; set on every composition. */
+    var lineText: (Int) -> AnnotatedString = { AnnotatedString(lines[it]) }
     var inner = 0
     var padPx = 0f
     var lh = 1f
@@ -108,6 +116,23 @@ private class PaperGeo {
     var selecting = false
     var anchorS = 0
     var anchorE = 0
+    // selection handles (canvas coordinates, written while drawing) and the edge being dragged
+    var handleS = Offset.Unspecified
+    var handleE = Offset.Unspecified
+    var dragEdge = 0          // 0 = none, 1 = start handle, 2 = end handle
+    var fixedEdge = 0         // the edge that stays put while the other one is dragged
+    var lastPointer = Offset.Unspecified
+
+    /** 1 / 2 when [p] is on the start / end handle of the selection, 0 otherwise. */
+    fun edgeHit(p: Offset, slack: Float): Int {
+        val ds = if (handleS.isSpecified) hypot(p.x - handleS.x, p.y - handleS.y) else Float.MAX_VALUE
+        val de = if (handleE.isSpecified) hypot(p.x - handleE.x, p.y - handleE.y) else Float.MAX_VALUE
+        return when {
+            minOf(ds, de) > slack -> 0
+            ds <= de -> 1
+            else -> 2
+        }
+    }
 
     fun offsetAt(p: Offset): Int {
         val m = measurer ?: return caret
@@ -117,7 +142,7 @@ private class PaperGeo {
         val li = floor(rel).toInt().coerceIn(0, lines.lastIndex)
         val line = lines[li]
         if (line.isEmpty()) return starts[li]
-        val layout = measureLine(m, line, dirs[li], st, inner)
+        val layout = measureLine(m, lineText(li), dirs[li], st, inner)
         val col = layout.getOffsetForPosition(Offset(p.x - padPx, layout.size.height / 2f))
         return starts[li] + col.coerceIn(0, line.length)
     }
@@ -146,6 +171,7 @@ fun TypewriterPaper(
     colors: BoxColors,
     grain: Boolean,
     styles: LineStyles,
+    styler: RichStyler,
     measurer: TextMeasurer,
     image: ImageBitmap?,
     photoX: Float?,
@@ -163,6 +189,8 @@ fun TypewriterPaper(
     onSelect: (Int, Int) -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Drawn over the page while text is selected; gets the top / bottom edge (px) of the selection. */
+    selectionOverlay: @Composable BoxScope.(Float, Float) -> Unit = { _, _ -> },
 ) {
     val density = LocalDensity.current
     val padPx = with(density) { PAD_H.toPx() }
@@ -175,8 +203,10 @@ fun TypewriterPaper(
     val selectCb = rememberUpdatedState(onSelect)
     val tapCb = rememberUpdatedState(onTap)
     val longCb = rememberUpdatedState(onLongPress)
+    val selectionNow = rememberUpdatedState(selection)
 
     var canvasW by remember { mutableIntStateOf(0) }
+    var canvasH by remember { mutableIntStateOf(0) }
     val inner = (canvasW - 2 * padPx).toInt().coerceAtLeast(0)
 
     val lines = remember(text) { text.split('\n') }
@@ -199,8 +229,11 @@ fun TypewriterPaper(
     }
     val caretCol = caret - starts[caretLine]
     val dirs = remember(lines, defaultRtl) { computeDirections(lines, defaultRtl) }
+    val annCache = remember(lines, dirs, styler, styles) { arrayOfNulls<AnnotatedString>(lines.size) }
+    fun annotated(i: Int): AnnotatedString = styler.line(i, lines, starts, dirs[i], styles, annCache)
     val activeRtl = dirs[caretLine]
     val active = lines[caretLine]
+    val activeAnn = annotated(caretLine)
     val blockW = fontPx * 0.62f
     val maxScroll = lines.lastIndex.toFloat()
 
@@ -210,6 +243,7 @@ fun TypewriterPaper(
     geo.dirs = dirs
     geo.styles = styles
     geo.measurer = measurer
+    geo.lineText = { annotated(it) }
     geo.inner = inner
     geo.padPx = padPx
     geo.lh = lh
@@ -217,14 +251,14 @@ fun TypewriterPaper(
     geo.maxScroll = maxScroll
 
     // ---- where the typehead should strike (the caret) -----------------------------------------
-    val strikeX: Float = remember(active, caretCol, activeRtl, inner, styles, padPx, blockW) {
+    val strikeX: Float = remember(activeAnn, caretCol, activeRtl, inner, styles, padPx, blockW) {
         if (inner <= 0) {
             padPx
         } else {
             val edge = if (active.isEmpty()) {
                 if (activeRtl) padPx + inner else padPx
             } else {
-                val l = measureLine(measurer, active, activeRtl, styles, inner)
+                val l = measureLine(measurer, activeAnn, activeRtl, styles, inner)
                 padPx + l.getCursorRect(caretCol.coerceIn(0, active.length)).left
             }
             if (activeRtl) edge - blockW / 2 else edge + blockW / 2
@@ -306,29 +340,62 @@ fun TypewriterPaper(
     }
 
     // Measured lines are kept, so a redraw only has to paint them
-    val layoutCache = remember(styles, inner, measurer) { HashMap<String, TextLayoutResult>() }
-    fun layoutFor(line: String, rtl: Boolean): TextLayoutResult {
-        val key = (if (rtl) "1" else "0") + line
-        return layoutCache.getOrPut(key) {
+    val layoutCache = remember(styles, inner, measurer) { HashMap<Pair<Boolean, AnnotatedString>, TextLayoutResult>() }
+    fun layoutFor(i: Int): TextLayoutResult {
+        val ann = annotated(i)
+        val rtl = dirs[i]
+        return layoutCache.getOrPut(rtl to ann) {
             if (layoutCache.size > 300) layoutCache.clear()
-            measureLine(measurer, line, rtl, styles, inner)
+            measureLine(measurer, ann, rtl, styles, inner)
+        }
+    }
+
+    // where the platen's typing line sits for a canvas of height h (shared by drawing and the selection toolbar)
+    fun activeTopFor(h: Float): Float {
+        val below = lh + with(density) { 6.dp.toPx() + Geo.TIP_TO_RAIL.dp.toPx() + 44.dp.toPx() }
+        return (h - below).coerceAtMost(h * 0.58f).coerceAtLeast(lh * 1.2f)
+    }
+
+    // dragging a selection edge: the page rolls on by itself while the finger rests near the top / bottom
+    var autoDir by remember { mutableIntStateOf(0) }
+    val aimUpPx = with(density) { 30.dp.toPx() }
+    val edgeZonePx = with(density) { 64.dp.toPx() }
+    val extendTo: (Offset) -> Unit = { pointer ->
+        geo.lastPointer = pointer
+        val off = geo.offsetAt(Offset(pointer.x, pointer.y - aimUpPx)) // aim just above the fingertip
+        val anchor = geo.fixedEdge
+        val txt = geo.text
+        if (off < anchor) {
+            selectCb.value(SelectionExpand.snapStart(txt, off), anchor)
+        } else {
+            selectCb.value(anchor, SelectionExpand.snapEnd(txt, off))
+        }
+    }
+    LaunchedEffect(autoDir) {
+        while (autoDir != 0) {
+            val cur = manual ?: geo.scroll
+            manual = (cur + autoDir * 0.2f).coerceIn(0f, geo.maxScroll)
+            if (geo.lastPointer.isSpecified) extendTo(geo.lastPointer)
+            kotlinx.coroutines.delay(16)
         }
     }
 
     val grainBrush = remember(colors.dark) { PaperGrain.brush(colors.dark) }
     val nearLimit = charCount >= limit * 0.9f
 
+    Box(modifier.fillMaxSize()) {
     Canvas(
-        modifier
+        Modifier
             .fillMaxSize()
             .onSizeChanged {
                 canvasW = it.width
+                canvasH = it.height
                 onInnerWidth((it.width - 2 * padPx).toInt().coerceAtLeast(0))
             }
             // tap: put the caret there
             .pointerInput(Unit) {
                 detectTapGestures { p ->
-                    if (!drag.hit(p, 8.dp.toPx())) {
+                    if (!drag.hit(p, 8.dp.toPx()) && geo.edgeHit(p, 16.dp.toPx()) == 0) {
                         val off = geo.offsetAt(p)
                         manual = geo.scroll // do not let the page jump under the finger
                         attached = true     // call the machine to the tapped spot
@@ -341,13 +408,32 @@ fun TypewriterPaper(
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = { p ->
-                        drag.active = drag.hit(p, 20.dp.toPx())
-                        drag.scrolling = !drag.active
+                        // a finger on a selection handle stretches the selection; anywhere else it scrolls as before
+                        val sel = selectionNow.value
+                        val edge = if (sel.collapsed) 0 else geo.edgeHit(p, 28.dp.toPx())
+                        geo.dragEdge = edge
+                        if (edge != 0) {
+                            geo.fixedEdge = if (edge == 1) maxOf(sel.start, sel.end) else minOf(sel.start, sel.end)
+                            geo.lastPointer = p
+                            manual = geo.scroll
+                            attached = true
+                        }
+                        drag.active = edge == 0 && drag.hit(p, 20.dp.toPx())
+                        drag.scrolling = edge == 0 && !drag.active
                     },
-                    onDragEnd = { drag.active = false; drag.scrolling = false },
-                    onDragCancel = { drag.active = false; drag.scrolling = false },
+                    onDragEnd = { drag.active = false; drag.scrolling = false; geo.dragEdge = 0; autoDir = 0 },
+                    onDragCancel = { drag.active = false; drag.scrolling = false; geo.dragEdge = 0; autoDir = 0 },
                     onDrag = { change, amount ->
-                        if (drag.active) {
+                        if (geo.dragEdge != 0) {
+                            change.consume()
+                            extendTo(change.position)
+                            val y = change.position.y
+                            autoDir = when {
+                                y < edgeZonePx -> -1
+                                y > geo.canvasH - edgeZonePx -> 1
+                                else -> 0
+                            }
+                        } else if (drag.active) {
                             change.consume()
                             val nx = (drag.x + amount.x / drag.inner).coerceIn(drag.minX, drag.maxX)
                             val ny = (drag.y + amount.y / drag.lh).coerceIn(drag.minY, drag.maxY)
@@ -394,7 +480,7 @@ fun TypewriterPaper(
         val h = size.height
         val tipToRail = Geo.TIP_TO_RAIL.dp.toPx()
         val below = lh + 6.dp.toPx() + tipToRail + 44.dp.toPx()
-        val activeTop = (h - below).coerceAtMost(h * 0.58f).coerceAtLeast(lh * 1.2f)
+        val activeTop = activeTopFor(h)
         // the machine stands on the caret's own line (pinned at the edge if that line is scrolled away)
         val maxTop = (h - below).coerceAtLeast(0f)
         val wantTop = activeTop + (1f - follow) * (caretLine - scroll) * lh
@@ -416,24 +502,41 @@ fun TypewriterPaper(
             ),
         )
 
-        // ---- selection highlight
+        // ---- selection highlight + the two drag handles
+        geo.handleS = Offset.Unspecified
+        geo.handleE = Offset.Unspecified
         if (!selection.collapsed && inner > 0) {
             val sa = minOf(selection.start, selection.end)
             val sb = maxOf(selection.start, selection.end)
             for (i in lines.indices) {
                 val ls = starts[i]
                 val le = ls + lines[i].length
-                if (sb <= ls || sa > le) continue
+                if (sb < ls || sa > le) continue
                 val y = activeTop - (scroll - i) * lh
                 if (y < -lh || y > h) continue
                 val from = maxOf(sa, ls) - ls
                 val to = minOf(sb, le) - ls
-                if (from >= to) continue
-                val layout = layoutFor(lines[i], dirs[i])
-                val path = layout.getPathForRange(from, to)
-                translate(padPx, y + (lh - layout.size.height) / 2f) {
-                    drawPath(path, colors.accent.copy(alpha = 0.30f))
+                val layout = layoutFor(i)
+                val ty = y + (lh - layout.size.height) / 2f
+                if (from < to) {
+                    val path = layout.getPathForRange(from, to)
+                    translate(padPx, ty) {
+                        drawPath(path, colors.accent.copy(alpha = 0.30f))
+                    }
                 }
+                if (sa in ls..le) {
+                    geo.handleS = Offset(padPx + layout.getCursorRect(sa - ls).left, y + lh + 4.dp.toPx())
+                }
+                if (sb in ls..le) {
+                    geo.handleE = Offset(padPx + layout.getCursorRect(sb - ls).left, y + lh + 4.dp.toPx())
+                }
+            }
+            val r = 6.dp.toPx()
+            for (hp in listOf(geo.handleS, geo.handleE)) {
+                if (!hp.isSpecified) continue
+                drawLine(colors.accent, Offset(hp.x, hp.y - r - 4.dp.toPx()), Offset(hp.x, hp.y - r), 2.dp.toPx())
+                drawCircle(colors.accent, r, hp)
+                drawCircle(colors.paper, r * 0.38f, hp)
             }
         }
 
@@ -487,7 +590,7 @@ fun TypewriterPaper(
                 if (y < -lh || y > h) continue
                 val alpha = (y / fade).coerceIn(0f, 1f)
                 if (alpha <= 0f) continue
-                val layout = layoutFor(line, dirs[i])
+                val layout = layoutFor(i)
                 val ty = y + (lh - layout.size.height) / 2f
                 // tiny second strike gives the slightly bled look of a ribbon
                 drawText(layout, topLeft = Offset(padPx + 0.5f, ty + 0.4f), alpha = alpha * 0.28f)
@@ -526,5 +629,20 @@ fun TypewriterPaper(
             liftPx = hammer.value * 9.dp.toPx(),
             amber = amber, green = saved, red = nearLimit,
         )
+    }
+    if (!selection.collapsed && canvasH > 0) {
+        val a = minOf(selection.start, selection.end)
+        val b = maxOf(selection.start, selection.end)
+        fun lineOf(off: Int): Int {
+            var li = 0
+            for (i in starts.indices) {
+                if (starts[i] <= off) li = i else break
+            }
+            return li
+        }
+        val top = activeTopFor(canvasH.toFloat()) + (lineOf(a) - scroll) * lh
+        val bottom = activeTopFor(canvasH.toFloat()) + (lineOf(b) + 1 - scroll) * lh
+        selectionOverlay(top, bottom)
+    }
     }
 }

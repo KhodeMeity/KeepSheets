@@ -24,13 +24,46 @@ enum class LatinFont(val label: String) {
     JetBrainsMono("JetBrains Mono"),
 }
 
-enum class PersianFont(val label: String) {
+/**
+ * [hasLatin] = the file also draws Latin letters / digits. Fonts without them (decorative Persian-only
+ * faces) lean on the system font for any Latin character, so mixed lines still render.
+ */
+enum class PersianFont(val label: String, val hasLatin: Boolean = true) {
     IranSansX("IRANSansX"),
     Kahroba("Kahroba"),
     Leila("Leila"),
     Roozname("Roozname"),
     MfSadu("MF Sadu"),
     Waw("Waw"),
+    IranYekanX("IRANYekan X"),
+    Kalameh("Kalameh"),
+    Tajrid("Tajrid"),
+    Meem("Meem"),
+    Pofak("Pofak"),
+    Bavan("Bavan"),
+    Hamrah("Hamrah"),
+    Nimkat("Nimkat"),
+    Onvan("Onvan"),
+    Pesteh("Pesteh"),
+    Gofteh("Gofteh"),
+    ShivehSharp("Shiveh Sharp"),
+    ShivehStencil("Shiveh Stencil"),
+    ShivehSticky("Shiveh Sticky"),
+    Dabir("Dabir", hasLatin = false),
+    DabirJadoo("Dabir Jadoo", hasLatin = false),
+    DabirMashq("Dabir Mashq", hasLatin = false),
+    MyBabyCutie("MyBaby Cutie", hasLatin = false),
+    MyBabyChubby("MyBaby Chubby", hasLatin = false),
+    MyBabyMini("MyBaby Mini", hasLatin = false),
+    Toodeh("Toodeh", hasLatin = false),
+}
+
+/** Marker that Enter continues on the next line when auto-list is on. */
+enum class ListMarker(val label: String, val glyph: String) {
+    Bullet("Dot", "\u2022"),
+    Square("Square", "\u25AA"),
+    Numbered("1. 2. 3.", "1."),
+    Arrow("Arrow", "\u2192"),
 }
 
 data class Settings(
@@ -45,6 +78,10 @@ data class Settings(
     val gridView: Boolean = true,
     /** Salted hash of the app-lock PIN; null = no lock. */
     val pinHash: String? = null,
+    /** Enter continues a list marker (bullet / square / number / arrow) on the next line. */
+    val autoList: Boolean = false,
+    /** Marker used when a list is started from the toolbar. */
+    val listMarker: ListMarker = ListMarker.Bullet,
 )
 
 private val Context.dataStore by preferencesDataStore(name = "box_settings")
@@ -58,6 +95,8 @@ private val K_SOUND = booleanPreferencesKey("sound")
 private val K_HAPTICS = booleanPreferencesKey("haptics")
 private val K_GRID = booleanPreferencesKey("grid_view")
 private val K_PIN = stringPreferencesKey("pin_hash")
+private val K_AUTOLIST = booleanPreferencesKey("auto_list")
+private val K_LISTMARKER = stringPreferencesKey("list_marker")
 
 private inline fun <reified T : Enum<T>> String?.toEnum(default: T): T =
     enumValues<T>().firstOrNull { it.name == this } ?: default
@@ -72,6 +111,8 @@ private fun Preferences.toSettings() = Settings(
     haptics = this[K_HAPTICS] ?: true,
     gridView = this[K_GRID] ?: true,
     pinHash = this[K_PIN],
+    autoList = this[K_AUTOLIST] ?: false,
+    listMarker = this[K_LISTMARKER].toEnum(ListMarker.Bullet),
 )
 
 class SettingsRepository(private val context: Context) {
@@ -88,6 +129,8 @@ class SettingsRepository(private val context: Context) {
             p[K_SOUND] = n.sound
             p[K_HAPTICS] = n.haptics
             p[K_GRID] = n.gridView
+            p[K_AUTOLIST] = n.autoList
+            p[K_LISTMARKER] = n.listMarker.name
             val pin = n.pinHash
             if (pin != null) p[K_PIN] = pin else p.remove(K_PIN)
         }

@@ -13,6 +13,9 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
+/** Most characters one sheet can hold. */
+const val NOTE_CHAR_LIMIT = 5000
+
 @Entity(tableName = "notes")
 data class Note(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -35,6 +38,10 @@ data class Note(
     @ColumnInfo(defaultValue = "0") val color: Int = 0,
     /** "text" (typewriter page) or "list" (checklist). */
     @ColumnInfo(defaultValue = "'text'") val kind: String = "text",
+    /** Inline colour / size / font spans as JSON (see RichCodec); null = none. */
+    val spans: String? = null,
+    /** Large / small header blocks as JSON (see RichCodec); null = none. */
+    val headers: String? = null,
 )
 
 @Dao
@@ -64,7 +71,7 @@ interface NoteDao {
     suspend fun trashedBefore(before: Long): List<Note>
 }
 
-@Database(entities = [Note::class], version = 4, exportSchema = false)
+@Database(entities = [Note::class], version = 5, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
 }
@@ -90,5 +97,12 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         db.execSQL("ALTER TABLE notes ADD COLUMN trashedAt INTEGER")
         db.execSQL("ALTER TABLE notes ADD COLUMN color INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE notes ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'")
+    }
+}
+
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE notes ADD COLUMN spans TEXT")
+        db.execSQL("ALTER TABLE notes ADD COLUMN headers TEXT")
     }
 }

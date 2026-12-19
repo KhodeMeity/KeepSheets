@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +64,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -85,6 +87,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.box.typewriter.BoxApp
 import app.box.typewriter.data.LatinFont
+import app.box.typewriter.data.ListMarker
+import app.box.typewriter.data.NOTE_CHAR_LIMIT
 import app.box.typewriter.data.PaperType
 import app.box.typewriter.data.PersianFont
 import app.box.typewriter.data.Settings
@@ -102,6 +106,7 @@ import app.box.typewriter.ui.components.SheetRow
 import app.box.typewriter.ui.components.ToastHost
 import app.box.typewriter.ui.components.rememberToastState
 import app.box.typewriter.ui.theme.LocalBoxColors
+import app.box.typewriter.ui.theme.SpanFonts
 import app.box.typewriter.ui.theme.ResolvedFonts
 import app.box.typewriter.ui.theme.latinFamily
 import app.box.typewriter.ui.theme.persianFamily
@@ -110,20 +115,25 @@ import app.box.typewriter.ui.theme.rememberFonts
 import app.box.typewriter.ui.components.LabelDialog
 import app.box.typewriter.ui.components.NoteActionsSheet
 import app.box.typewriter.ui.components.NoteColors
+import app.box.typewriter.util.AutoList
 import app.box.typewriter.util.EditHistory
 import app.box.typewriter.util.Exporter
 import app.box.typewriter.util.KeyboardLang
 import app.box.typewriter.util.PhotoFrame
+import app.box.typewriter.util.Rich
+import app.box.typewriter.util.RichEdit
+import app.box.typewriter.util.SelectionExpand
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-const val CHAR_LIMIT = 3000
+/** One sheet holds this many characters (the limit itself lives with the data: [NOTE_CHAR_LIMIT]). */
+const val CHAR_LIMIT = NOTE_CHAR_LIMIT
 private val RTL_LANGS = setOf("fa", "ar", "ur", "he")
 
-private enum class Tray { Image, Topic, Paper, Font }
+private enum class Tray { Image, Topic, Paper, Font, List }
 private enum class Feedback { Key, Back, Space, Return }
 
 @Composable
@@ -213,6 +223,14 @@ private fun EditorBody(
             ),
         )
     }
+    // headers + inline spans of the page; they follow every edit (see RichEdit.remap)
+    var rich by remember { mutableStateOf(vm.initialRich) }
+    val styler = remember(rich, ctx) { RichStyler(rich) { id -> SpanFonts.resolve(ctx, id) } }
+    /** Line width measurer that knows the sizes / fonts of [r], so wrapping matches what is drawn. */
+    fun widthFn(r: Rich): (String, Boolean, Int) -> Float {
+        val st = RichStyler(r) { id -> SpanFonts.resolve(ctx, id) }
+        return { str, rtl, at -> naturalWidth(measurer, st.annotate(str, at, styles.forRtl(rtl)), rtl, styles) }
+    }
     // Direction / hint language follow the keyboard that is active right now (Persian or English...)
     var defaultRtl by remember { mutableStateOf(Locale.getDefault().language in RTL_LANGS) }
     LaunchedEffect(Unit) {
@@ -250,12 +268,11 @@ private fun EditorBody(
             didInitialWrap = true
             val cur = tfv.text
             if (cur.isNotEmpty()) {
-                val w = wrapAroundEdit(cur, tfv.selection.end, 0, cur.length, inner.toFloat(), defaultRtl) { str, rtl ->
-                    naturalWidth(measurer, str, rtl, styles)
-                }
+                val w = wrapAroundEdit(cur, tfv.selection.end, 0, cur.length, inner.toFloat(), defaultRtl, widthFn(rich))
                 if (w.changed) {
+                    rich = RichEdit.remapWrap(rich, w.text, w.breaks)
                     tfv = TextFieldValue(w.text, TextRange(w.caret))
-                    vm.onTextChanged(w.text)
+                    vm.onTextChanged(w.text, rich)
                 }
             }
         }
@@ -282,37 +299,46 @@ private fun EditorBody(
         }
         val grew = t.length > old.length
         val typed: Char? = if (grew) t.getOrNull(caret - 1) else null
-        history.record(
-            EditHistory.Snap(old, tfv.selection.start, tfv.selection.end),
-            System.currentTimeMillis(),
-            merge = kotlin.math.abs(t.length - old.length) <= 1,
-        )
-        historyTick++
+        val oneChar = kotlin.math.abs(t.length - old.length) <= 1
+        val selBefore = tfv.selection
+        val richBefore = rich
+
+        // formatting follows the edit; Enter on a list line continues (or ends) the list
+        var r = RichEdit.remap(old, t, rich)
+        if (settings.autoList && typed == '\n' && t.length - old.length == 1) {
+            val e = AutoList.onEnter(t, caret)
+            if (e != null && e.text.length <= CHAR_LIMIT) {
+                r = RichEdit.remap(t, e.text, r)
+                t = e.text
+                caret = e.caret
+            }
+        }
 
         // the span of the new text that differs from the old text (the edit may be anywhere on the page)
-        val maxCommon = minOf(old.length, t.length)
-        var pre = 0
-        while (pre < maxCommon && old[pre] == t[pre]) pre++
-        var suf = 0
-        while (suf < maxCommon - pre && old[old.length - 1 - suf] == t[t.length - 1 - suf]) suf++
-        val from = pre
-        val to = t.length - suf
+        val delta = RichEdit.diff(old, t)
+        val from = delta.pos
+        val to = delta.pos + delta.inserted
 
         var wrapped = false
         var outText = t
         var outCaret = caret
         if (to > from && inner > 0) {
-            val w = wrapAroundEdit(t, caret, from, to, inner.toFloat(), defaultRtl) { str, rtl ->
-                naturalWidth(measurer, str, rtl, styles)
-            }
+            val w = wrapAroundEdit(t, caret, from, to, inner.toFloat(), defaultRtl, widthFn(r))
             if (w.changed) {
                 wrapped = true
                 outText = w.text
                 outCaret = w.caret
+                r = RichEdit.remapWrap(r, outText, w.breaks)
             }
         }
+        history.record(
+            old, outText, selBefore.start, selBefore.end, outCaret, outCaret, richBefore, r,
+            System.currentTimeMillis(), merge = oneChar,
+        )
+        historyTick++
+        rich = r
         tfv = if (outText != nv.text) TextFieldValue(outText, TextRange(outCaret)) else nv
-        vm.onTextChanged(outText)
+        vm.onTextChanged(outText, r)
         if (grew) strikeTick++
         fire(
             when {
@@ -354,21 +380,60 @@ private fun EditorBody(
             onType(TextFieldValue(merged, TextRange(sel.min + pasted.length)))
         }
     }
-    val doUndo: () -> Unit = {
-        val sn = history.undo(EditHistory.Snap(tfv.text, tfv.selection.start, tfv.selection.end))
-        if (sn != null) {
-            tfv = TextFieldValue(sn.text, TextRange(sn.start, sn.end))
-            vm.onTextChanged(sn.text)
+    val applyHistory: (EditHistory.Applied?) -> Unit = { ap ->
+        if (ap != null) {
+            val n = ap.text.length
+            tfv = TextFieldValue(ap.text, TextRange(ap.selStart.coerceIn(0, n), ap.selEnd.coerceIn(0, n)))
+            rich = RichEdit.normalize(ap.text, ap.rich)
+            vm.onTextChanged(ap.text, rich)
             historyTick++
         }
     }
-    val doRedo: () -> Unit = {
-        val sn = history.redo(EditHistory.Snap(tfv.text, tfv.selection.start, tfv.selection.end))
-        if (sn != null) {
-            tfv = TextFieldValue(sn.text, TextRange(sn.start, sn.end))
-            vm.onTextChanged(sn.text)
+    val doUndo: () -> Unit = { applyHistory(history.undo(tfv.text)) }
+    val doRedo: () -> Unit = { applyHistory(history.redo(tfv.text)) }
+
+    /**
+     * Applies a formatting change (as one undo step). Bigger sizes / headers make lines wider, so the lines
+     * under the selection are wrapped again with the new measurements.
+     */
+    val applyRich: (Rich) -> Unit = { nr0 ->
+        val text0 = tfv.text
+        val sel = tfv.selection
+        if (nr0 != rich) {
+            var nr = nr0
+            var text1 = text0
+            var s0 = sel.min
+            var s1 = sel.max
+            if (inner > 0) {
+                val w = wrapAroundEdit(text0, sel.end, sel.min, sel.max, inner.toFloat(), defaultRtl, widthFn(nr0))
+                if (w.changed) {
+                    text1 = w.text
+                    nr = RichEdit.remapWrap(nr0, text1, w.breaks)
+                    s0 = RichEdit.mapWrap(sel.min, w.breaks, true)
+                    s1 = RichEdit.mapWrap(sel.max, w.breaks, false)
+                }
+            }
+            history.record(
+                text0, text1, sel.start, sel.end, s0, s1, rich, nr, System.currentTimeMillis(), merge = false,
+            )
             historyTick++
+            rich = nr
+            tfv = TextFieldValue(text1, TextRange(s0, s1))
+            vm.onTextChanged(text1, nr)
         }
+    }
+    val doExpand: () -> Unit = {
+        val g = SelectionExpand.grow(tfv.text, tfv.selection.min, tfv.selection.max)
+        tfv = TextFieldValue(tfv.text, TextRange(g[0], g[1]))
+    }
+    val doNextBlock: () -> Unit = {
+        val g = SelectionExpand.nextBlock(tfv.text, tfv.selection.min, tfv.selection.max)
+        tfv = TextFieldValue(tfv.text, TextRange(g[0], g[1]))
+    }
+    /** Starts / switches a list on the caret's line with [m]. */
+    val insertMarker: (ListMarker) -> Unit = { m ->
+        val e = AutoList.setMarker(tfv.text, tfv.selection.end, m)
+        if (e.text != tfv.text) onType(TextFieldValue(e.text, TextRange(e.caret)))
     }
     val doSelectAll: () -> Unit = {
         tfv = TextFieldValue(tfv.text, TextRange(0, tfv.text.length))
@@ -402,6 +467,7 @@ private fun EditorBody(
                         ctx, tfv.text, imagePath, c, fonts, settings.grain,
                         refRatio = if (inner > 0) fontPx / inner else 0f,
                         photoX = photoX, photoY = photoY, photoScale = photoScale, defaultRtl = defaultRtl,
+                        rich = rich,
                     )
                     Exporter.share(ctx, f, "image/png")
                 }.onFailure { toast.show("Could not render the image.") }
@@ -483,12 +549,12 @@ private fun EditorBody(
                 }
                 SheetRow(BoxIcon.Paper, "PDF", "A4 pages, Persian and English") {
                     shareSheet = false
-                    if (tfv.text.isBlank()) toast.show("Nothing typed yet.") else Exporter.sharePdf(ctx, tfv.text)
+                    if (tfv.text.isBlank()) toast.show("Nothing typed yet.") else Exporter.sharePdf(ctx, tfv.text, rich)
                 }
-                SheetRow(BoxIcon.TextFile, "Markdown (.md)", "First line becomes the heading") {
+                SheetRow(BoxIcon.TextFile, "Markdown (.md)", "Headers become # and ##") {
                     shareSheet = false
                     if (tfv.text.isBlank()) toast.show("Nothing typed yet.")
-                    else Exporter.shareMarkdown(ctx, tfv.text, isList = false)
+                    else Exporter.shareMarkdown(ctx, tfv.text, isList = false, rich = rich)
                 }
                 SheetRow(BoxIcon.Checklist, "Convert to checklist", "Every line becomes an item") {
                     shareSheet = false
@@ -532,8 +598,8 @@ private fun EditorBody(
             ) {
                 if (reading) {
                     ReadingPaper(
-                        text = tfv.text, colors = c, grain = settings.grain, styles = styles, measurer = measurer,
-                        image = image, photoX = photoX, photoY = photoY, photoScale = photoScale,
+                        text = tfv.text, colors = c, grain = settings.grain, styles = styles, styler = styler,
+                        measurer = measurer, image = image, photoX = photoX, photoY = photoY, photoScale = photoScale,
                         defaultRtl = defaultRtl,
                         onInnerWidth = { inner = it },
                         onCopy = { str ->
@@ -549,7 +615,7 @@ private fun EditorBody(
                 } else {
                     TypewriterPaper(
                         text = tfv.text, selection = tfv.selection,
-                        colors = c, grain = settings.grain, styles = styles, measurer = measurer,
+                        colors = c, grain = settings.grain, styles = styles, styler = styler, measurer = measurer,
                         image = image, photoX = photoX, photoY = photoY, photoScale = photoScale,
                         onPhotoMove = { x, y -> vm.movePhoto(x, y) },
                         strikeTick = strikeTick, charCount = tfv.text.length, limit = CHAR_LIMIT,
@@ -562,6 +628,19 @@ private fun EditorBody(
                         onPlaceCaret = { off -> tfv = TextFieldValue(tfv.text, TextRange(off)) },
                         onSelect = { a, b -> tfv = TextFieldValue(tfv.text, TextRange(a, b)) },
                         onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                        selectionOverlay = { top, bottom ->
+                            SelectionFormatBar(
+                                top = top, bottom = bottom, rich = rich,
+                                from = tfv.selection.min, to = tfv.selection.max,
+                                onColor = { col -> applyRich(RichEdit.setColor(tfv.text, rich, tfv.selection.min, tfv.selection.max, col)) },
+                                onScale = { z -> applyRich(RichEdit.setScale(tfv.text, rich, tfv.selection.min, tfv.selection.max, z)) },
+                                onFont = { f -> applyRich(RichEdit.setFont(tfv.text, rich, tfv.selection.min, tfv.selection.max, f)) },
+                                onClear = { applyRich(RichEdit.clearSpans(tfv.text, RichEdit.clearHeader(tfv.text, rich, tfv.selection.min, tfv.selection.max), tfv.selection.min, tfv.selection.max)) },
+                                onHeader = { level -> applyRich(RichEdit.setHeader(tfv.text, rich, tfv.selection.min, tfv.selection.max, level)) },
+                                onSection = { applyRich(RichEdit.setSection(tfv.text, rich, tfv.selection.min, tfv.selection.max)) },
+                                onExpand = doExpand, onNextBlock = doNextBlock,
+                            )
+                        },
                     )
                     // Invisible input sink: the IME talks to this, the paper does the drawing.
                     BasicTextField(
@@ -608,6 +687,7 @@ private fun EditorBody(
                 ) {
                     when (tray ?: lastTray[0]) {
                         Tray.Font -> FontTray(settings, onSettings)
+                        Tray.List -> ListTray(settings, onSettings, insertMarker)
                         Tray.Paper -> PaperTray(settings, onSettings)
                         Tray.Topic -> TopicTray(
                             current = topic, topics = topics,
@@ -637,6 +717,7 @@ private fun EditorBody(
                 tray = tray,
                 dark = c.dark,
                 reading = reading,
+                autoList = settings.autoList,
                 onHideKeyboard = {
                     tray = null
                     focusManager.clearFocus()
@@ -723,6 +804,7 @@ private fun KeyboardToolbar(
     tray: Tray?,
     dark: Boolean,
     reading: Boolean,
+    autoList: Boolean,
     onHideKeyboard: () -> Unit,
     onToggle: (Tray) -> Unit,
     onToggleTheme: () -> Unit,
@@ -744,6 +826,10 @@ private fun KeyboardToolbar(
             if (!reading) {
                 BoxIconButton(BoxIcon.ChevronDown, "Hide keyboard", onHideKeyboard, size = 48.dp)
                 BoxIconButton(BoxIcon.Image, "Photo", { onToggle(Tray.Image) }, active = tray == Tray.Image, size = 48.dp)
+                BoxIconButton(
+                    BoxIcon.Checklist, "List markers", { onToggle(Tray.List) },
+                    active = tray == Tray.List || autoList, size = 48.dp,
+                )
             }
             BoxIconButton(BoxIcon.Hash, "Topic", { onToggle(Tray.Topic) }, active = tray == Tray.Topic, size = 48.dp)
             BoxIconButton(BoxIcon.Paper, "Paper", { onToggle(Tray.Paper) }, active = tray == Tray.Paper, size = 48.dp)
@@ -907,6 +993,208 @@ private fun ImageTray(
                 "Drag the photo on the page to move it",
                 fontSize = 12.sp, color = c.ink.copy(alpha = 0.5f),
             )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Auto-list tray and the floating selection toolbar
+// ---------------------------------------------------------------------------------------------------
+
+@Composable
+private fun ListTray(
+    settings: Settings,
+    onSettings: ((Settings) -> Settings) -> Unit,
+    onInsert: (ListMarker) -> Unit,
+) {
+    val c = LocalBoxColors.current
+    TrayRow {
+        KeyCap(selected = settings.autoList, onClick = { onSettings { it.copy(autoList = !it.autoList) } }) {
+            Text(
+                if (settings.autoList) "Auto-list on" else "Auto-list off",
+                fontSize = 14.sp, color = if (settings.autoList) c.onAccent else c.ink,
+            )
+        }
+        Box(Modifier.width(1.dp).height(28.dp).background(c.outline))
+        ListMarker.entries.forEach { m ->
+            val sel = settings.listMarker == m
+            KeyCap(selected = sel, onClick = {
+                onSettings { it.copy(listMarker = m) }
+                onInsert(m)
+            }) {
+                Text(m.glyph, fontSize = 16.sp, color = if (sel) c.onAccent else c.ink)
+            }
+        }
+        Text("Enter continues the marker; Enter on an empty one ends the list", fontSize = 12.sp, color = c.ink.copy(alpha = 0.5f))
+    }
+}
+
+private enum class FmtPanel { None, Color, Size, Font }
+
+private val SWATCHES = longArrayOf(
+    0xFFD64545, 0xFFE08A2E, 0xFFC9A227, 0xFF3F9B5A, 0xFF2A9D9D, 0xFF3A6FD8, 0xFF8E57C9, 0xFFD6609A, 0xFF777777,
+)
+
+@Composable
+private fun FmtChip(label: String, active: Boolean = false, bold: Boolean = false, onClick: () -> Unit) {
+    val c = LocalBoxColors.current
+    Text(
+        label,
+        fontSize = 13.sp,
+        fontWeight = if (bold) androidx.compose.ui.text.font.FontWeight.Bold else null,
+        color = if (active) c.onAccent else c.ink,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (active) c.accent else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+    )
+}
+
+/**
+ * One compact card floating next to the selection: colour, size, font, header levels and quick
+ * selection growth. [top] / [bottom] are the selection's edges in the paper's coordinates.
+ */
+@Composable
+private fun SelectionFormatBar(
+    top: Float,
+    bottom: Float,
+    rich: Rich,
+    from: Int,
+    to: Int,
+    onColor: (Int?) -> Unit,
+    onScale: (Float?) -> Unit,
+    onFont: (String?) -> Unit,
+    onClear: () -> Unit,
+    onHeader: (Int) -> Unit,
+    onSection: () -> Unit,
+    onExpand: () -> Unit,
+    onNextBlock: () -> Unit,
+) {
+    val c = LocalBoxColors.current
+    val ctx = LocalContext.current
+    var panel by remember { mutableStateOf(FmtPanel.None) }
+    val curColor = RichEdit.colorAt(rich, from, to)
+    val curScale = RichEdit.scaleAt(rich, from, to)
+    val curFont = RichEdit.fontAt(rich, from, to)
+    val level = RichEdit.headerLevelAt(rich, from)
+    val shape = RoundedCornerShape(18.dp)
+    val gap = with(LocalDensity.current) { 10.dp.roundToPx() }
+    val edge = with(LocalDensity.current) { 6.dp.roundToPx() }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val p = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    var y = top.toInt() - p.height - gap
+                    if (y < edge) y = bottom.toInt() + gap // no room above: go under the selection
+                    y = y.coerceIn(edge, (constraints.maxHeight - p.height - edge).coerceAtLeast(edge))
+                    p.place((constraints.maxWidth - p.width) / 2, y)
+                }
+            },
+    ) {
+        Column(
+            Modifier
+                .shadow(8.dp, shape)
+                .clip(shape)
+                .background(c.panel)
+                .border(1.dp, c.outline, shape)
+                .padding(horizontal = 4.dp, vertical = 3.dp),
+        ) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (panel == FmtPanel.Color) c.accent.copy(alpha = 0.2f) else Color.Transparent)
+                        .clickable { panel = if (panel == FmtPanel.Color) FmtPanel.None else FmtPanel.Color }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(if (curColor != null) Color(curColor) else c.ink)
+                            .border(1.dp, c.outline, CircleShape),
+                    )
+                }
+                FmtChip("Aa", active = panel == FmtPanel.Size) { panel = if (panel == FmtPanel.Size) FmtPanel.None else FmtPanel.Size }
+                FmtChip("Font", active = panel == FmtPanel.Font) { panel = if (panel == FmtPanel.Font) FmtPanel.None else FmtPanel.Font }
+                Box(Modifier.width(1.dp).height(20.dp).background(c.outline))
+                FmtChip("H1", active = level == 1, bold = true) { onHeader(1) }
+                FmtChip("H2", active = level == 2, bold = true) { onHeader(2) }
+                FmtChip("H1\u203AH2") { onSection() }
+                Box(Modifier.width(1.dp).height(20.dp).background(c.outline))
+                FmtChip("\u2922") { onExpand() }
+                FmtChip("\u2913") { onNextBlock() }
+                FmtChip("\u2715") { onClear() }
+            }
+            when (panel) {
+                FmtPanel.Color -> Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FmtChip("Default", active = curColor == null) { onColor(null) }
+                    SWATCHES.forEach { sw ->
+                        val argb = sw.toInt()
+                        Box(
+                            Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(Color(argb))
+                                .border(if (curColor == argb) 3.dp else 1.dp, if (curColor == argb) c.ink else c.outline, CircleShape)
+                                .clickable { onColor(argb) },
+                        )
+                    }
+                }
+                FmtPanel.Size -> Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val labels = listOf("S", "M", "L", "XL")
+                    RichEdit.SCALES.forEachIndexed { i, z ->
+                        val on = if (z == 1f) curScale == null else curScale != null && kotlin.math.abs(curScale - z) < 0.01f
+                        FmtChip(labels[i], active = on) { onScale(if (z == 1f) null else z) }
+                    }
+                }
+                FmtPanel.Font -> Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FmtChip("Default", active = curFont == null) { onFont(null) }
+                    LatinFont.entries.forEach { f ->
+                        val id = SpanFonts.idOf(f)
+                        val family = remember(f) { latinFamily(ctx, f) }
+                        Text(
+                            f.label, fontFamily = family, fontSize = 14.sp,
+                            color = if (curFont == id) c.onAccent else c.ink,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (curFont == id) c.accent else Color.Transparent)
+                                .clickable { onFont(id) }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                    PersianFont.entries.forEach { f ->
+                        val id = SpanFonts.idOf(f)
+                        val family = remember(f) { persianFamily(f) }
+                        Text(
+                            "\u0633\u0644\u0627\u0645 " + f.label, fontFamily = family, fontWeight = persianInkWeight(f), fontSize = 14.sp,
+                            color = if (curFont == id) c.onAccent else c.ink,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (curFont == id) c.accent else Color.Transparent)
+                                .clickable { onFont(id) }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+                FmtPanel.None -> {}
+            }
         }
     }
 }

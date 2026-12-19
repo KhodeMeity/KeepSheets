@@ -6,6 +6,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfDocument
 import android.text.Layout
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
@@ -27,11 +32,13 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import app.box.typewriter.ui.editor.LINE_HEIGHT_FACTOR
 import app.box.typewriter.ui.editor.LineStyles
+import app.box.typewriter.ui.editor.RichStyler
 import app.box.typewriter.ui.editor.computeDirections
 import app.box.typewriter.ui.editor.measureLine
 import app.box.typewriter.ui.editor.naturalWidth
 import app.box.typewriter.ui.theme.BoxColors
 import app.box.typewriter.ui.theme.ResolvedFonts
+import app.box.typewriter.ui.theme.SpanFonts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -49,10 +56,27 @@ object Exporter {
         share(ctx, f, "text/plain")
     }
 
-    /** Markdown: the first line becomes the heading; checklists become task lists. */
-    fun shareMarkdown(ctx: Context, text: String, isList: Boolean) {
+    /** Markdown for a page with header marks: Large header = "#", Small header = "##". */
+    private fun markdownWithHeaders(text: String, rich: Rich): String {
+        val sb = StringBuilder()
+        var pos = 0
+        for (h in rich.headers.sortedBy { it.start }) {
+            if (h.start < pos || h.end > text.length) continue
+            sb.append(text, pos, h.start)
+            sb.append(if (h.level == 1) "# " else "## ")
+            sb.append(text.substring(h.start, h.end).lines().joinToString(" ") { it.trim() }.trim())
+            pos = h.end
+        }
+        sb.append(text, pos, text.length)
+        return sb.toString().trim() + "\n"
+    }
+
+    /** Markdown: header marks become # / ## (else the first line becomes the heading); checklists become task lists. */
+    fun shareMarkdown(ctx: Context, text: String, isList: Boolean, rich: Rich = Rich.Empty) {
         val md = if (isList) {
             ChecklistFormat.toMarkdown(text)
+        } else if (rich.headers.isNotEmpty()) {
+            markdownWithHeaders(text, rich)
         } else {
             val lines = text.trimEnd().lines()
             val first = lines.indexOfFirst { it.isNotBlank() }
@@ -68,7 +92,7 @@ object Exporter {
     }
 
     /** A4 PDF of the text (Persian and English), broken between lines so no line is cut in half. */
-    fun sharePdf(ctx: Context, text: String) {
+    fun sharePdf(ctx: Context, text: String, rich: Rich = Rich.Empty) {
         val pageW = 595
         val pageH = 842
         val margin = 48
@@ -78,7 +102,22 @@ object Exporter {
             textSize = 13f
             color = android.graphics.Color.BLACK
         }
-        val body = text.trimEnd().ifEmpty { " " }
+        val plain = text.trimEnd().ifEmpty { " " }
+        // headers and spans ride along; fonts are not embedded in the PDF
+        val body = SpannableString(plain)
+        val fl = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        for (h in rich.headers) {
+            val e = minOf(h.end, plain.length)
+            if (e <= h.start) continue
+            body.setSpan(RelativeSizeSpan(RichEdit.headerScale(h.level) * 1.1f), h.start, e, fl)
+            body.setSpan(StyleSpan(android.graphics.Typeface.BOLD), h.start, e, fl)
+        }
+        for (sp in rich.spans) {
+            val e = minOf(sp.end, plain.length)
+            if (e <= sp.start) continue
+            sp.color?.let { body.setSpan(ForegroundColorSpan(it), sp.start, e, fl) }
+            sp.scale?.let { body.setSpan(RelativeSizeSpan(it), sp.start, e, fl) }
+        }
         val layout = StaticLayout.Builder.obtain(body, 0, body.length, paint, contentW)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
@@ -134,6 +173,7 @@ object Exporter {
         photoY: Float?,
         photoScale: Float?,
         defaultRtl: Boolean,
+        rich: Rich = Rich.Empty,
     ): File = withContext(Dispatchers.Default) {
         val density = Density(1f, 1f) // 1sp == 1px keeps the export resolution independent of the phone
         val measurer = TextMeasurer(createFontFamilyResolver(ctx), density, LayoutDirection.Ltr, 32)
@@ -156,7 +196,13 @@ object Exporter {
 
         var px = if (refRatio > 0f) inner * refRatio else 40f
         var styles = stylesFor(px)
-        val widest = lines.indices.maxOfOrNull { naturalWidth(measurer, lines[it], dirs[it], styles) } ?: 0f
+        val styler = RichStyler(rich) { id -> SpanFonts.resolve(ctx, id) }
+        val starts = IntArray(lines.size).also { a ->
+            var o = 0
+            for (i in lines.indices) { a[i] = o; o += lines[i].length + 1 }
+        }
+        fun lineOf(i: Int, st: LineStyles) = styler.annotate(lines[i], starts[i], st.forRtl(dirs[i]))
+        val widest = lines.indices.maxOfOrNull { naturalWidth(measurer, lineOf(it, styles), dirs[it], styles) } ?: 0f
         if (widest > inner) {
             px *= inner / widest * 0.98f
             styles = stylesFor(px)
@@ -196,7 +242,7 @@ object Exporter {
             for (i in lines.indices) {
                 val line = lines[i]
                 if (line.isNotEmpty()) {
-                    val layout = measureLine(measurer, line, dirs[i], styles, inner)
+                    val layout = measureLine(measurer, lineOf(i, styles), dirs[i], styles, inner)
                     val ty = y + (lh - layout.size.height) / 2f
                     drawText(layout, topLeft = Offset(pad + 0.8f, ty + 0.6f), alpha = 0.28f)
                     drawText(layout, topLeft = Offset(pad, ty))

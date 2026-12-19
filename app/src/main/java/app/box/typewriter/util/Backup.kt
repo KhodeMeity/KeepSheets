@@ -38,6 +38,8 @@ object Backup {
                 if (n.imgX != null) o.put("imgX", n.imgX.toDouble())
                 if (n.imgY != null) o.put("imgY", n.imgY.toDouble())
                 if (n.imgScale != null) o.put("imgScale", n.imgScale.toDouble())
+                if (n.spans != null) o.put("spans", n.spans)
+                if (n.headers != null) o.put("headers", n.headers)
                 val img = n.imagePath?.let { File(it) }
                 if (img != null && img.exists()) {
                     o.put("image", img.name)
@@ -81,7 +83,9 @@ object Backup {
         var added = 0
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            val body = o.optString("text", "")
+            val kind = o.optString("kind", "text")
+            val rawBody = o.optString("text", "")
+            val body = if (kind == "text") app.noteOps.fitToSheet(rawBody) else rawBody
             val created = o.optLong("createdAt", System.currentTimeMillis())
             if ((created to body) in existing) continue
             val imgName = if (o.has("image")) o.getString("image") else null
@@ -100,7 +104,10 @@ object Backup {
                     archived = o.optBoolean("archived", false),
                     trashedAt = if (o.has("trashedAt")) o.getLong("trashedAt") else null,
                     color = o.optInt("color", 0),
-                    kind = o.optString("kind", "text"),
+                    kind = kind,
+                    // older backups have neither key: the note simply has no formatting
+                    spans = if (o.has("spans")) o.getString("spans") else null,
+                    headers = if (o.has("headers")) o.getString("headers") else null,
                 ),
             )
             added++
